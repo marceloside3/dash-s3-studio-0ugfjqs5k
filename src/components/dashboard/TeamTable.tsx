@@ -38,31 +38,31 @@ export function TeamTable({ team }: TeamTableProps) {
         <table className="w-full border-collapse text-[12px] text-left">
           <thead>
             <tr>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] whitespace-nowrap">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] min-w-[160px]">
                 Colaborador
               </th>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] whitespace-nowrap">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] min-w-[200px]">
                 Função / Especialidade
               </th>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] whitespace-nowrap">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] min-w-[100px]">
                 Vínculo
               </th>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] whitespace-nowrap text-right tabular-nums">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] text-right tabular-nums whitespace-nowrap">
                 Remuneração
               </th>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] whitespace-nowrap text-right tabular-nums">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] text-right tabular-nums whitespace-nowrap">
                 Capacidade
               </th>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] whitespace-nowrap text-right tabular-nums">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] text-right tabular-nums whitespace-nowrap">
                 Custo-Hora
               </th>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] whitespace-nowrap text-right tabular-nums">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] text-right tabular-nums whitespace-nowrap">
                 Alocado
               </th>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] whitespace-nowrap w-[140px]">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] min-w-[140px]">
                 Ocupação Real
               </th>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] whitespace-nowrap text-center">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] text-center whitespace-nowrap">
                 Status
               </th>
             </tr>
@@ -79,8 +79,8 @@ export function TeamTable({ team }: TeamTableProps) {
                   key={t.id || t.member}
                   className="hover:bg-[#fafafa] transition-colors duration-100"
                 >
-                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle">
-                    <strong className="text-black font-bold">{t.member}</strong>
+                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle font-bold text-black">
+                    {t.member}
                   </td>
                   <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-[11px] text-[#5a5a5a]">
                     {t.role}
@@ -104,17 +104,17 @@ export function TeamTable({ team }: TeamTableProps) {
                       </span>
                     )}
                   </td>
-                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-semibold text-black">
+                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-semibold text-black whitespace-nowrap">
                     {formatCurrency(t.salary)}
                   </td>
-                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-semibold text-black">
+                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-semibold text-black whitespace-nowrap">
                     {Math.round(t.capacity_hours)}h
                   </td>
-                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-semibold text-black">
+                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-semibold text-black whitespace-nowrap">
                     {formatCurrency(t.hourly_cost)}
                   </td>
                   <td
-                    className={`p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-bold ${
+                    className={`p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-bold whitespace-nowrap ${
                       isOverload ? 'text-[#ea3d83]' : 'text-black'
                     }`}
                   >
@@ -133,13 +133,13 @@ export function TeamTable({ team }: TeamTableProps) {
                       />
                     </div>
                   </td>
-                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-center">
+                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-center whitespace-nowrap">
                     {t.status === 'Sobrecarga' ? (
                       <span className="inline-block px-[7px] py-[2px] rounded-[4px] text-[9.5px] font-extrabold uppercase tracking-[0.04em] bg-[rgba(220,38,38,0.12)] text-[#dc2626]">
                         Sobrecarga
                       </span>
                     ) : (
-                      <span className="inline-block px-[7px] py-[2px] rounded-[4px] text-[9.5px] font-extrabold uppercase tracking-[0.04em] bg-[rgba(22,163,74,0.12)] text-[#16a34a]">
+                      <span className="inline-block px-[7px] py-[2px] rounded-[4px] text-[9.5px] font-extrabold uppercase tracking-[0.04em] bg-[rgba(220,38,38,0.06)] text-[#16a34a]">
                         Disponível
                       </span>
                     )}
@@ -156,16 +156,16 @@ export function TeamTable({ team }: TeamTableProps) {
               >
                 TOTAL GERAL DA EQUIPE
               </td>
-              <td className="p-[12px_14px] text-right tabular-nums text-[#ea3d83] text-[14px] font-extrabold">
+              <td className="p-[12px_14px] text-right tabular-nums text-[#ea3d83] text-[13px] font-extrabold whitespace-nowrap">
                 {formatCurrency(totalSalary)}
               </td>
-              <td className="p-[12px_14px] text-right tabular-nums text-black font-extrabold">
+              <td className="p-[12px_14px] text-right tabular-nums text-black font-extrabold whitespace-nowrap">
                 {Math.round(totalCapacity)}h
               </td>
-              <td className="p-[12px_14px] text-right tabular-nums text-black font-extrabold">
+              <td className="p-[12px_14px] text-right tabular-nums text-black font-extrabold whitespace-nowrap">
                 {formatCurrency(avgHourlyCost)} méd
               </td>
-              <td className="p-[12px_14px] text-right tabular-nums text-black font-extrabold">
+              <td className="p-[12px_14px] text-right tabular-nums text-black font-extrabold whitespace-nowrap">
                 {formatHours(totalAllocated)}
               </td>
               <td className="p-[12px_14px]">
@@ -179,7 +179,7 @@ export function TeamTable({ team }: TeamTableProps) {
                   />
                 </div>
               </td>
-              <td className="p-[12px_14px] text-center">
+              <td className="p-[12px_14px] text-center whitespace-nowrap">
                 <span className="inline-block px-[7px] py-[2px] rounded-[4px] text-[9.5px] font-extrabold uppercase tracking-[0.04em] bg-[rgba(22,163,74,0.12)] text-[#16a34a]">
                   Equilibrado
                 </span>

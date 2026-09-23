@@ -20,7 +20,7 @@ import { Button } from '@/components/ui/button'
 import { LogOut, Power, RefreshCw } from 'lucide-react'
 
 export default function Index() {
-  const { logout, user } = useAuth()
+  const { logout } = useAuth()
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null)
   const [clients, setClients] = useState<ClientRevenue[]>([])
   const [team, setTeam] = useState<TeamOccupation[]>([])
@@ -165,26 +165,26 @@ export default function Index() {
 
   return (
     <div className="min-h-screen bg-[#ededed] pb-[60px]">
-      <div className="max-w-[1040px] mx-auto p-[40px_24px_56px]">
+      <div className="max-w-[1320px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* TOP HEADER */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
-          <div className="text-[11px] font-bold tracking-[0.14em] uppercase text-[#8a8a8a]">
-            Governança, Operações & Finanças · {periodLabel}
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#5a5a5a] hidden md:inline">
-                {user?.name || user?.email}
-              </span>
-              <button
-                onClick={logout}
-                title="Sair"
-                className="text-[#8a8a8a] hover:text-black p-1 text-xs transition-colors flex items-center gap-1"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span className="text-[10px] font-bold uppercase tracking-wider">Sair</span>
-              </button>
+          <div>
+            <div className="text-[11px] font-bold tracking-[0.14em] uppercase text-[#8a8a8a]">
+              Governança, Operações & Finanças · {periodLabel}
             </div>
+            <h1 className="text-xl sm:text-2xl font-black uppercase tracking-tight text-black mt-0.5">
+              Side3 Studio · Painel Executivo
+            </h1>
+          </div>
+          <div className="flex items-center gap-3 self-end sm:self-auto">
+            <button
+              onClick={logout}
+              title="Sair do painel"
+              className="text-[#8a8a8a] hover:text-black p-1 text-xs transition-colors flex items-center gap-1.5 border border-[#d8d8d8] bg-white px-2.5 py-1.5 shadow-sm"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="text-[10px] font-bold uppercase tracking-wider">Sair</span>
+            </button>
             <div className="w-[38px] h-[38px] rounded-full bg-[#ea3d83] shrink-0 grid place-items-center text-white font-extrabold text-[14px] shadow-sm">
               S3
             </div>

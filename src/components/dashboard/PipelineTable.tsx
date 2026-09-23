@@ -38,25 +38,25 @@ export function PipelineTable({ pipeline }: PipelineTableProps) {
         <table className="w-full border-collapse text-[12px] text-left">
           <thead>
             <tr>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] whitespace-nowrap">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] min-w-[170px]">
                 Oportunidade / Conta
               </th>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] whitespace-nowrap">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] min-w-[280px]">
                 Status / Etapa do Funil
               </th>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] whitespace-nowrap text-right tabular-nums">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] text-right tabular-nums whitespace-nowrap">
                 Valor Previsto (Real)
               </th>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] whitespace-nowrap text-right tabular-nums">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] text-right tabular-nums whitespace-nowrap">
                 Probabilidade
               </th>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] whitespace-nowrap text-right tabular-nums">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] text-right tabular-nums whitespace-nowrap">
                 Valor Ponderado
               </th>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] whitespace-nowrap text-center">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] text-center whitespace-nowrap">
                 Previsão
               </th>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] whitespace-nowrap text-right tabular-nums">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] text-right tabular-nums whitespace-nowrap">
                 Horas Estimadas
               </th>
             </tr>
@@ -73,27 +73,27 @@ export function PipelineTable({ pipeline }: PipelineTableProps) {
                   key={p.id || p.opportunity}
                   className="hover:bg-[#fafafa] transition-colors duration-100"
                 >
-                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle">
-                    <strong className="text-black font-bold">{p.opportunity}</strong>
+                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle font-bold text-black">
+                    {p.opportunity}
                   </td>
                   <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-[11px] text-[#5a5a5a]">
                     {p.stage}
                   </td>
-                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-semibold text-black">
+                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-semibold text-black whitespace-nowrap">
                     {formatCurrency(p.forecast_value)}
                   </td>
                   <td
-                    className={`p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-bold ${probColor}`}
+                    className={`p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-bold whitespace-nowrap ${probColor}`}
                   >
                     {prob}%
                   </td>
-                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-bold text-[#ea3d83]">
+                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-bold text-[#ea3d83] whitespace-nowrap">
                     {formatCurrency(p.weighted_value)}
                   </td>
-                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-center text-[11px] text-[#5a5a5a]">
+                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-center text-[11px] text-[#5a5a5a] whitespace-nowrap">
                     {p.forecast_date || '-'}
                   </td>
-                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-semibold text-black">
+                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-semibold text-black whitespace-nowrap">
                     {p.estimated_hours || '0h'}
                   </td>
                 </tr>
@@ -108,17 +108,17 @@ export function PipelineTable({ pipeline }: PipelineTableProps) {
               >
                 TOTAL DO PIPELINE COMERCIAL
               </td>
-              <td className="p-[12px_14px] text-right tabular-nums text-black text-[14px] font-extrabold">
+              <td className="p-[12px_14px] text-right tabular-nums text-black text-[13px] font-extrabold whitespace-nowrap">
                 {formatCurrency(totalForecast)}
               </td>
-              <td className="p-[12px_14px] text-right tabular-nums text-black font-extrabold">
+              <td className="p-[12px_14px] text-right tabular-nums text-black font-extrabold whitespace-nowrap">
                 {avgProb.toFixed(1).replace('.', ',')}% méd
               </td>
-              <td className="p-[12px_14px] text-right tabular-nums text-[#ea3d83] text-[14px] font-extrabold">
+              <td className="p-[12px_14px] text-right tabular-nums text-[#ea3d83] text-[13px] font-extrabold whitespace-nowrap">
                 {formatCurrency(totalWeighted)}
               </td>
               <td></td>
-              <td className="p-[12px_14px] text-right tabular-nums text-[#16a34a] font-extrabold">
+              <td className="p-[12px_14px] text-right tabular-nums text-[#16a34a] font-extrabold whitespace-nowrap">
                 +{Math.round(totalHoursDemanded)}h demandadas
               </td>
             </tr>

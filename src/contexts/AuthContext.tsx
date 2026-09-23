@@ -6,9 +6,8 @@ interface AuthContextType {
   user: AuthRecord | null
   token: string | null
   loading: boolean
-  login: (email: string, pass: string) => Promise<void>
+  loginWithPassword: (password: string) => Promise<void>
   logout: () => void
-  refreshUser: () => void
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -19,8 +18,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    // Initial check
-    if (pb.authStore.isValid) {
+    if (pb.authStore.isValid && pb.authStore.token) {
       setUser(pb.authStore.record)
       setToken(pb.authStore.token)
     } else {
@@ -29,7 +27,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     setLoading(false)
 
-    // Listen to store changes
     const unsub = pb.authStore.onChange((newToken, newRecord) => {
       setToken(newToken)
       setUser(newRecord)
@@ -40,10 +37,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [])
 
-  const login = async (email: string, pass: string) => {
-    const authData = await pb.collection('users').authWithPassword(email, pass)
-    setUser(authData.record)
-    setToken(authData.token)
+  const loginWithPassword = async (password: string) => {
+    const res = await pb.send('/backend/v1/auth/access-password', {
+      method: 'POST',
+      body: { password },
+    })
+
+    if (!res || !res.token) {
+      throw new Error(res?.error || 'Senha incorreta')
+    }
+
+    pb.authStore.save(res.token, res.record)
+    setUser(res.record)
+    setToken(res.token)
   }
 
   const logout = () => {
@@ -52,13 +58,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setToken(null)
   }
 
-  const refreshUser = () => {
-    setUser(pb.authStore.record)
-    setToken(pb.authStore.token)
-  }
-
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, token, loading, loginWithPassword, logout }}>
       {children}
     </AuthContext.Provider>
   )

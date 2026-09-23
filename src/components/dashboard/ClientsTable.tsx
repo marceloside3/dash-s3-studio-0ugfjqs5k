@@ -40,28 +40,28 @@ export function ClientsTable({ clients }: ClientsTableProps) {
         <table className="w-full border-collapse text-[12px] text-left">
           <thead>
             <tr>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] whitespace-nowrap">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] min-w-[150px]">
                 Cliente
               </th>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] whitespace-nowrap">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] min-w-[260px]">
                 Escopo de Entrega
               </th>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] whitespace-nowrap text-right tabular-nums">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] text-right tabular-nums whitespace-nowrap">
                 Faturamento
               </th>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] whitespace-nowrap text-right tabular-nums">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] text-right tabular-nums whitespace-nowrap">
                 Horas/Mês
               </th>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] whitespace-nowrap text-right tabular-nums">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] text-right tabular-nums whitespace-nowrap">
                 Custo Alocado
               </th>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] whitespace-nowrap text-right tabular-nums">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] text-right tabular-nums whitespace-nowrap">
                 Margem (R$)
               </th>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] whitespace-nowrap text-right tabular-nums">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] text-right tabular-nums whitespace-nowrap">
                 Margem (%)
               </th>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] whitespace-nowrap text-center">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] text-center whitespace-nowrap">
                 Status
               </th>
             </tr>
@@ -76,12 +76,8 @@ export function ClientsTable({ clients }: ClientsTableProps) {
                   key={c.id || c.client}
                   className="hover:bg-[#fafafa] transition-colors duration-100"
                 >
-                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle">
-                    <strong
-                      className={isPaused ? 'text-[#8a8a8a] font-bold' : 'text-black font-bold'}
-                    >
-                      {c.client}
-                    </strong>
+                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle font-bold">
+                    <span className={isPaused ? 'text-[#8a8a8a]' : 'text-black'}>{c.client}</span>
                   </td>
                   <td
                     className={`p-[12px_14px] border-b border-[#eeeeee] align-middle text-[11px] ${
@@ -91,28 +87,28 @@ export function ClientsTable({ clients }: ClientsTableProps) {
                     {c.scope}
                   </td>
                   <td
-                    className={`p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-semibold ${
+                    className={`p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-semibold whitespace-nowrap ${
                       isPaused ? 'text-[#8a8a8a]' : 'text-black'
                     }`}
                   >
                     {formatCurrency(c.revenue)}
                   </td>
                   <td
-                    className={`p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-semibold ${
+                    className={`p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-semibold whitespace-nowrap ${
                       isPaused ? 'text-[#8a8a8a]' : 'text-black'
                     }`}
                   >
                     {formatHours(c.hours_month)}
                   </td>
                   <td
-                    className={`p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-semibold ${
+                    className={`p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-semibold whitespace-nowrap ${
                       isPaused ? 'text-[#8a8a8a]' : 'text-black'
                     }`}
                   >
                     {formatCurrency(c.allocated_cost)}
                   </td>
                   <td
-                    className={`p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-semibold ${
+                    className={`p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-semibold whitespace-nowrap ${
                       isPaused
                         ? 'text-[#8a8a8a]'
                         : isLowMargin
@@ -123,7 +119,7 @@ export function ClientsTable({ clients }: ClientsTableProps) {
                     {formatCurrency(c.margin_amount)}
                   </td>
                   <td
-                    className={`p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-bold ${
+                    className={`p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-bold whitespace-nowrap ${
                       isPaused
                         ? 'text-[#8a8a8a]'
                         : isLowMargin
@@ -137,7 +133,7 @@ export function ClientsTable({ clients }: ClientsTableProps) {
                         ? '-'
                         : '0,0%'}
                   </td>
-                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-center">
+                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-center whitespace-nowrap">
                     {c.status === 'Ativo' ? (
                       <span className="inline-block px-[7px] py-[2px] rounded-[4px] text-[9.5px] font-extrabold uppercase tracking-[0.04em] bg-[rgba(22,163,74,0.12)] text-[#16a34a]">
                         Ativo
@@ -160,19 +156,19 @@ export function ClientsTable({ clients }: ClientsTableProps) {
               >
                 TOTAL CONTRATOS ATIVOS
               </td>
-              <td className="p-[12px_14px] text-right tabular-nums text-[#ea3d83] text-[14px] font-extrabold">
+              <td className="p-[12px_14px] text-right tabular-nums text-[#ea3d83] text-[13px] font-extrabold whitespace-nowrap">
                 {formatCurrency(totalRevenue)}
               </td>
-              <td className="p-[12px_14px] text-right tabular-nums text-black font-extrabold">
+              <td className="p-[12px_14px] text-right tabular-nums text-black font-extrabold whitespace-nowrap">
                 {formatHours(totalHours)}
               </td>
-              <td className="p-[12px_14px] text-right tabular-nums text-black font-extrabold">
+              <td className="p-[12px_14px] text-right tabular-nums text-black font-extrabold whitespace-nowrap">
                 {formatCurrency(totalCost)}
               </td>
-              <td className="p-[12px_14px] text-right tabular-nums text-[#16a34a] text-[14px] font-extrabold">
+              <td className="p-[12px_14px] text-right tabular-nums text-[#16a34a] text-[13px] font-extrabold whitespace-nowrap">
                 {formatCurrency(totalMarginAmount)}
               </td>
-              <td className="p-[12px_14px] text-right tabular-nums text-[#16a34a] font-extrabold">
+              <td className="p-[12px_14px] text-right tabular-nums text-[#16a34a] font-extrabold whitespace-nowrap">
                 {totalMarginPct.toFixed(1).replace('.', ',')}%
               </td>
               <td></td>

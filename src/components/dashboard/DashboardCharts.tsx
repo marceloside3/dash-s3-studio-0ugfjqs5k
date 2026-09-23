@@ -28,15 +28,15 @@ const defaultClients = [
 ]
 
 const defaultTeam = [
-  { member: 'Lucas', allocated_hours: 202, capacity_hours: 160 },
-  { member: 'Nat\u00e1lia O.', allocated_hours: 105, capacity_hours: 160 },
-  { member: 'CS Vaga', allocated_hours: 100, capacity_hours: 160 },
+  { member: 'Lucas Santos', allocated_hours: 202, capacity_hours: 160 },
+  { member: 'Natália Oliveira', allocated_hours: 105, capacity_hours: 160 },
+  { member: 'CS (Alinhamentos)', allocated_hours: 100, capacity_hours: 160 },
   { member: 'Bruno', allocated_hours: 62, capacity_hours: 112 },
   { member: 'Yuri', allocated_hours: 56, capacity_hours: 160 },
-  { member: 'Luciana', allocated_hours: 54, capacity_hours: 80 },
+  { member: 'Luciana Sendyk', allocated_hours: 54, capacity_hours: 80 },
   { member: 'Gabriel', allocated_hours: 52, capacity_hours: 160 },
   { member: 'Wesley', allocated_hours: 30, capacity_hours: 160 },
-  { member: 'Nat\u00e1lia B.', allocated_hours: 21.7, capacity_hours: 160 },
+  { member: 'Natalia Botelho', allocated_hours: 21.7, capacity_hours: 160 },
 ]
 
 export function DashboardCharts({ clients, team }: DashboardChartsProps) {
@@ -59,14 +59,13 @@ export function DashboardCharts({ clients, team }: DashboardChartsProps) {
     const relevant = team.filter((t) => t.capacity_hours > 0 || t.allocated_hours > 0)
     if (relevant.length === 0) return defaultTeam
     return relevant.map((t) => {
-      let shortName = t.member.split(' ')[0]
-      if (t.member.includes('Oliveira')) shortName = 'Nat\u00e1lia O.'
-      else if (t.member.includes('Botelho')) shortName = 'Nat\u00e1lia B.'
-      else if (t.member.includes('CONTRATA\u00c7\u00c3O')) shortName = 'CS Vaga'
-      else if (t.member.includes('Sendyk')) shortName = 'Luciana'
+      let displayName = t.member
+      if (t.member.includes('CONTRATAÇÃO')) {
+        displayName = 'CS (Contratação)'
+      }
 
       return {
-        member: shortName,
+        member: displayName,
         allocated_hours: t.allocated_hours,
         capacity_hours: t.capacity_hours,
       }
@@ -74,27 +73,39 @@ export function DashboardCharts({ clients, team }: DashboardChartsProps) {
   }, [team])
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-8">
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-8">
       {/* Chart Box 1: Rentabilidade por Contrato */}
-      <div className="bg-white border border-[#d8d8d8] p-[18px_16px]">
-        <h3 className="text-[13px] font-extrabold uppercase tracking-[0.04em] text-black mb-1">
-          Rentabilidade por Contrato
-        </h3>
-        <p className="text-[11.5px] text-[#5a5a5a] mb-3.5">
-          Faturamento (R$) vs. Custo Operacional Alocado (R$)
-        </p>
-        <div className="relative h-[240px] w-full">
+      <div className="bg-white border border-[#d8d8d8] p-5 sm:p-6 flex flex-col justify-between">
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <h3 className="text-[13px] font-extrabold uppercase tracking-[0.04em] text-black">
+              Rentabilidade por Contrato
+            </h3>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#8a8a8a] bg-[#f5f5f5] px-2 py-0.5">
+              Faturamento vs. Custo
+            </span>
+          </div>
+          <p className="text-[11.5px] text-[#5a5a5a] mb-4">
+            Comparativo de receita mensal faturada (R$) contra o custo operacional da equipe alocada
+            (R$)
+          </p>
+        </div>
+
+        <div className="relative h-[290px] w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={clientData} margin={{ top: 10, right: 10, left: -15, bottom: 0 }}>
+            <BarChart data={clientData} margin={{ top: 15, right: 15, left: 10, bottom: 25 }}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e5e5" />
               <XAxis
                 dataKey="client"
-                tick={{ fontSize: 10, fill: '#5a5a5a', fontWeight: 600 }}
+                tick={{ fontSize: 11, fill: '#333333', fontWeight: 600 }}
                 axisLine={{ stroke: '#d8d8d8' }}
                 tickLine={false}
+                interval={0}
+                angle={-15}
+                textAnchor="end"
               />
               <YAxis
-                tick={{ fontSize: 10, fill: '#5a5a5a' }}
+                tick={{ fontSize: 11, fill: '#5a5a5a' }}
                 axisLine={false}
                 tickLine={false}
                 tickFormatter={(v) => `R$ ${v / 1000}k`}
@@ -111,6 +122,7 @@ export function DashboardCharts({ clients, team }: DashboardChartsProps) {
                   borderRadius: 0,
                   fontSize: '11px',
                   fontWeight: 600,
+                  boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
                 }}
               />
               <Legend
@@ -122,40 +134,48 @@ export function DashboardCharts({ clients, team }: DashboardChartsProps) {
                   fontSize: '10px',
                   fontWeight: 700,
                   textTransform: 'uppercase',
-                  paddingBottom: '8px',
+                  paddingBottom: '12px',
                 }}
               />
-              <Bar name="Faturamento (R$)" dataKey="revenue" fill="#ea3d83" radius={[4, 4, 0, 0]} />
+              <Bar name="Faturamento (R$)" dataKey="revenue" fill="#ea3d83" radius={[3, 3, 0, 0]} />
               <Bar
                 name="Custo Alocado (R$)"
                 dataKey="allocated_cost"
-                fill="#000000"
-                radius={[4, 4, 0, 0]}
+                fill="#111111"
+                radius={[3, 3, 0, 0]}
               />
             </BarChart>
           </ResponsiveContainer>
         </div>
       </div>
 
-      {/* Chart Box 2: Ocupação Calibrada do Time */}
-      <div className="bg-white border border-[#d8d8d8] p-[18px_16px]">
-        <h3 className="text-[13px] font-extrabold uppercase tracking-[0.04em] text-black mb-1">
-          Ocupação Calibrada do Time
-        </h3>
-        <p className="text-[11.5px] text-[#5a5a5a] mb-3.5">
-          Horas Alocadas Reais vs. Horas Contratadas
-        </p>
-        <div className="relative h-[240px] w-full">
+      {/* Chart Box 2: Equipe — Capacidade & Ocupação Calibrada */}
+      <div className="bg-white border border-[#d8d8d8] p-5 sm:p-6 flex flex-col justify-between">
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <h3 className="text-[13px] font-extrabold uppercase tracking-[0.04em] text-black">
+              Equipe — Capacidade & Ocupação Calibrada
+            </h3>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#ea3d83] bg-[rgba(234,61,131,0.08)] px-2 py-0.5">
+              Horas Reais
+            </span>
+          </div>
+          <p className="text-[11.5px] text-[#5a5a5a] mb-4">
+            Horas alocadas reais em projetos vs. Capacidade máxima contratada (com nomes completos)
+          </p>
+        </div>
+
+        <div className="relative h-[290px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
               layout="vertical"
               data={teamData}
-              margin={{ top: 10, right: 15, left: 10, bottom: 0 }}
+              margin={{ top: 10, right: 20, left: 20, bottom: 0 }}
             >
               <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e5e5e5" />
               <XAxis
                 type="number"
-                tick={{ fontSize: 10, fill: '#5a5a5a' }}
+                tick={{ fontSize: 11, fill: '#5a5a5a' }}
                 axisLine={false}
                 tickLine={false}
                 tickFormatter={(v) => `${v}h`}
@@ -163,10 +183,10 @@ export function DashboardCharts({ clients, team }: DashboardChartsProps) {
               <YAxis
                 type="category"
                 dataKey="member"
-                tick={{ fontSize: 10, fill: '#5a5a5a', fontWeight: 600 }}
+                tick={{ fontSize: 11, fill: '#222222', fontWeight: 600 }}
                 axisLine={{ stroke: '#d8d8d8' }}
                 tickLine={false}
-                width={70}
+                width={130}
               />
               <Tooltip
                 formatter={(val: number | undefined) => (val !== undefined ? `${val}h` : '')}
@@ -176,6 +196,7 @@ export function DashboardCharts({ clients, team }: DashboardChartsProps) {
                   borderRadius: 0,
                   fontSize: '11px',
                   fontWeight: 600,
+                  boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
                 }}
               />
               <Legend
@@ -187,10 +208,10 @@ export function DashboardCharts({ clients, team }: DashboardChartsProps) {
                   fontSize: '10px',
                   fontWeight: 700,
                   textTransform: 'uppercase',
-                  paddingBottom: '8px',
+                  paddingBottom: '12px',
                 }}
               />
-              <Bar name="Horas Alocadas" dataKey="allocated_hours" radius={[0, 4, 4, 0]}>
+              <Bar name="Horas Alocadas" dataKey="allocated_hours" radius={[0, 3, 3, 0]}>
                 {teamData.map((entry, index) => (
                   <Cell
                     key={`cell-${index}`}
@@ -202,7 +223,7 @@ export function DashboardCharts({ clients, team }: DashboardChartsProps) {
                 name="Capacidade Contratada"
                 dataKey="capacity_hours"
                 fill="#d8d8d8"
-                radius={[0, 4, 4, 0]}
+                radius={[0, 3, 3, 0]}
               />
             </BarChart>
           </ResponsiveContainer>
