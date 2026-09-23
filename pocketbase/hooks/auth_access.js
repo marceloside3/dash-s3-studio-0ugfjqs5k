@@ -41,15 +41,6 @@ routerAdd('POST', '/backend/v1/auth/access-password', (e) => {
     return e.json(500, { error: 'Usuário do sistema não configurado' })
   }
 
-  // Generate authentic PocketBase auth token for this record
-  const token = $app.createAuthToken(userRecord)
-
-  return e.json(200, {
-    token: token,
-    record: {
-      id: userRecord.id,
-      email: userRecord.getEmail(),
-      name: userRecord.getString('name') || 'Side3 Studio',
-    },
-  })
+  // Return authentic PocketBase auth response (token + record)
+  return $apis.recordAuthResponse(e, userRecord, 'password')
 })
