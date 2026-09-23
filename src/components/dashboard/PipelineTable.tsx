@@ -15,6 +15,17 @@ export function PipelineTable({ pipeline }: PipelineTableProps) {
     return [...pipeline].sort((a, b) => (a.order_index || 99) - (b.order_index || 99))
   }, [pipeline])
 
+  // Extract extra columns dynamically from extra_fields
+  const dynamicColumns = React.useMemo(() => {
+    const colSet = new Set<string>()
+    for (const p of pipeline) {
+      if (p.extra_fields && typeof p.extra_fields === 'object') {
+        Object.keys(p.extra_fields).forEach((k) => colSet.add(k))
+      }
+    }
+    return Array.from(colSet)
+  }, [pipeline])
+
   // Summary
   const totalForecast = sortedPipeline.reduce((acc, p) => acc + (p.forecast_value || 0), 0)
   const totalWeighted = sortedPipeline.reduce((acc, p) => acc + (p.weighted_value || 0), 0)
@@ -59,6 +70,14 @@ export function PipelineTable({ pipeline }: PipelineTableProps) {
               <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] text-right tabular-nums whitespace-nowrap">
                 Horas Estimadas
               </th>
+              {dynamicColumns.map((colName) => (
+                <th
+                  key={colName}
+                  className="bg-[#f7f7f7] text-[#ea3d83] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] text-left whitespace-nowrap"
+                >
+                  {colName}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
@@ -96,6 +115,19 @@ export function PipelineTable({ pipeline }: PipelineTableProps) {
                   <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-semibold text-black whitespace-nowrap">
                     {p.estimated_hours || '0h'}
                   </td>
+                  {dynamicColumns.map((colName) => {
+                    const extraVal = p.extra_fields?.[colName]
+                    return (
+                      <td
+                        key={colName}
+                        className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-[11px] text-[#5a5a5a] whitespace-nowrap font-medium"
+                      >
+                        {extraVal !== undefined && extraVal !== null && extraVal !== ''
+                          ? String(extraVal)
+                          : '-'}
+                      </td>
+                    )
+                  })}
                 </tr>
               )
             })}
@@ -121,6 +153,9 @@ export function PipelineTable({ pipeline }: PipelineTableProps) {
               <td className="p-[12px_14px] text-right tabular-nums text-[#16a34a] font-extrabold whitespace-nowrap">
                 +{Math.round(totalHoursDemanded)}h demandadas
               </td>
+              {dynamicColumns.map((colName) => (
+                <td key={colName} className="p-[12px_14px] border-b border-[#eeeeee]"></td>
+              ))}
             </tr>
           </tbody>
         </table>

@@ -21,6 +21,17 @@ export function ClientsTable({ clients }: ClientsTableProps) {
     return [...clients].sort((a, b) => (a.order_index || 99) - (b.order_index || 99))
   }, [clients])
 
+  // Extract extra columns dynamically from extra_fields
+  const dynamicColumns = React.useMemo(() => {
+    const colSet = new Set<string>()
+    for (const c of clients) {
+      if (c.extra_fields && typeof c.extra_fields === 'object') {
+        Object.keys(c.extra_fields).forEach((k) => colSet.add(k))
+      }
+    }
+    return Array.from(colSet)
+  }, [clients])
+
   // Calculate totals for active contracts
   const activeClients = sortedClients.filter((c) => c.status === 'Ativo')
   const totalRevenue = activeClients.reduce((acc, c) => acc + (c.revenue || 0), 0)
@@ -64,6 +75,14 @@ export function ClientsTable({ clients }: ClientsTableProps) {
               <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] text-center whitespace-nowrap">
                 Status
               </th>
+              {dynamicColumns.map((colName) => (
+                <th
+                  key={colName}
+                  className="bg-[#f7f7f7] text-[#ea3d83] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] text-left whitespace-nowrap"
+                >
+                  {colName}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
@@ -144,6 +163,19 @@ export function ClientsTable({ clients }: ClientsTableProps) {
                       </span>
                     )}
                   </td>
+                  {dynamicColumns.map((colName) => {
+                    const extraVal = c.extra_fields?.[colName]
+                    return (
+                      <td
+                        key={colName}
+                        className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-[11px] text-[#5a5a5a] whitespace-nowrap font-medium"
+                      >
+                        {extraVal !== undefined && extraVal !== null && extraVal !== ''
+                          ? String(extraVal)
+                          : '-'}
+                      </td>
+                    )
+                  })}
                 </tr>
               )
             })}
@@ -172,6 +204,9 @@ export function ClientsTable({ clients }: ClientsTableProps) {
                 {totalMarginPct.toFixed(1).replace('.', ',')}%
               </td>
               <td></td>
+              {dynamicColumns.map((colName) => (
+                <td key={colName} className="p-[12px_14px] border-b border-[#eeeeee]"></td>
+              ))}
             </tr>
           </tbody>
         </table>

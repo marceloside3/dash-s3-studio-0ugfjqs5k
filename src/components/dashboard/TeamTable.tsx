@@ -20,6 +20,17 @@ export function TeamTable({ team }: TeamTableProps) {
     return [...team].sort((a, b) => (a.order_index || 99) - (b.order_index || 99))
   }, [team])
 
+  // Extract extra columns dynamically from extra_fields
+  const dynamicColumns = React.useMemo(() => {
+    const colSet = new Set<string>()
+    for (const t of team) {
+      if (t.extra_fields && typeof t.extra_fields === 'object') {
+        Object.keys(t.extra_fields).forEach((k) => colSet.add(k))
+      }
+    }
+    return Array.from(colSet)
+  }, [team])
+
   // Total summary
   const totalSalary = sortedTeam.reduce((acc, t) => acc + (t.salary || 0), 0)
   const totalCapacity = sortedTeam.reduce((acc, t) => acc + (t.capacity_hours || 0), 0)
@@ -65,6 +76,14 @@ export function TeamTable({ team }: TeamTableProps) {
               <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] text-center whitespace-nowrap">
                 Status
               </th>
+              {dynamicColumns.map((colName) => (
+                <th
+                  key={colName}
+                  className="bg-[#f7f7f7] text-[#ea3d83] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] text-left whitespace-nowrap"
+                >
+                  {colName}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
@@ -144,6 +163,19 @@ export function TeamTable({ team }: TeamTableProps) {
                       </span>
                     )}
                   </td>
+                  {dynamicColumns.map((colName) => {
+                    const extraVal = t.extra_fields?.[colName]
+                    return (
+                      <td
+                        key={colName}
+                        className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-[11px] text-[#5a5a5a] whitespace-nowrap font-medium"
+                      >
+                        {extraVal !== undefined && extraVal !== null && extraVal !== ''
+                          ? String(extraVal)
+                          : '-'}
+                      </td>
+                    )
+                  })}
                 </tr>
               )
             })}
@@ -184,6 +216,9 @@ export function TeamTable({ team }: TeamTableProps) {
                   Equilibrado
                 </span>
               </td>
+              {dynamicColumns.map((colName) => (
+                <td key={colName} className="p-[12px_14px] border-b border-[#eeeeee]"></td>
+              ))}
             </tr>
           </tbody>
         </table>

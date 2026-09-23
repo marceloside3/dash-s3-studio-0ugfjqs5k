@@ -1,3 +1,4 @@
+// Daily cron sync at 06:00
 cronAdd('daily_sheet_sync', '0 6 * * *', () => {
   const sheetUrl =
     'https://docs.google.com/spreadsheets/d/1sF4Q2HmFtfhdHPw1qXv0HjcZDouNJTE4/gviz/tq?tqx=out:csv'
@@ -23,7 +24,7 @@ cronAdd('daily_sheet_sync', '0 6 * * *', () => {
       return
     }
 
-    // Inline CSV parser
+    // Inline CSV parser handling quotes, linebreaks and escaped quotes
     const parseCSVRows = (text) => {
       const lines = []
       let row = []
@@ -65,28 +66,42 @@ cronAdd('daily_sheet_sync', '0 6 * * *', () => {
 
     const parseNum = (str) => {
       if (!str) return 0
-      let clean = str.replace(/[R$\s%h+]/g, '')
+      let clean = String(str).replace(/[R$\s%h+]/g, '')
       clean = clean.replace(/\./g, '')
       clean = clean.replace(/,/g, '.')
       const val = parseFloat(clean)
       return isNaN(val) ? 0 : val
     }
 
+    const normalizeHeader = (h) => {
+      if (!h) return ''
+      return String(h)
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim()
+    }
+
     const rows = parseCSVRows(raw)
     console.log('[DailySync] Total rows parsed:', rows.length)
 
-    let currentSection = 0 // 0=kpis, 1=clients, 2=team, 3=pipeline
+    let currentSection = 0 // 0=kpi, 1=clients, 2=team, 3=pipeline
     let clientOrder = 1
     let teamOrder = 1
     let pipeOrder = 1
 
-    let monthlyRevenue = 74200
-    let totalCost = 40525
-    let ebitdaMargin = 33675
-    let occupationPct = 52.0
-    let weightedPipeline = 50670
-    let pipelineTotal = 104500
-    let netMarginVal = 21000
+    let sectionHeaders = []
+    const importedClientIds = []
+    const importedTeamIds = []
+    const importedPipeIds = []
+
+    let monthlyRevenue = 0
+    let totalCost = 0
+    let ebitdaMargin = 0
+    let occupationPct = 0
+    let weightedPipeline = 0
+    let pipelineTotal = 0
+    let netMarginVal = 0
 
     for (let r = 0; r < rows.length; r++) {
       const line = rows[r]
@@ -94,43 +109,70 @@ cronAdd('daily_sheet_sync', '0 6 * * *', () => {
 
       if (firstCol.indexOf('1. VISÃO DE CLIENTES') !== -1) {
         currentSection = 1
+        sectionHeaders = []
         continue
       }
       if (firstCol.indexOf('2. OCUPAÇÃO & CUSTO-HORA') !== -1) {
         currentSection = 2
+        sectionHeaders = []
         continue
       }
       if (firstCol.indexOf('3. PIPELINE COMERCIAL') !== -1) {
         currentSection = 3
+        sectionHeaders = []
         continue
       }
 
-      // Check for KPI row (around line 1 or 2 with numbers)
+      // SECTION 0: KPI BANNER
       if (currentSection === 0) {
-        if (
-          line.some(
-            (c) => (c && c.indexOf('R$ 74.200') !== -1) || (c && c.indexOf('74.200') !== -1),
-          )
-        ) {
-          // Found values row
+        const lineText = line.join(' ')
+        if (lineText.indexOf('R$') !== -1 || lineText.indexOf('%') !== -1) {
           for (let c = 0; c < line.length; c++) {
-            const v = line[c]
+            const v = (line[c] || '').trim()
             if (!v) continue
-            if (v.indexOf('74') !== -1 && monthlyRevenue === 74200) monthlyRevenue = parseNum(v)
-            if (v.indexOf('40.525') !== -1) totalCost = parseNum(v)
-            if (v.indexOf('33.675') !== -1) ebitdaMargin = parseNum(v)
-            if (v.indexOf('52,0%') !== -1 || v.indexOf('52%') !== -1) occupationPct = parseNum(v)
-            if (v.indexOf('50.670') !== -1) weightedPipeline = parseNum(v)
-            if (v.indexOf('104.500') !== -1) pipelineTotal = parseNum(v)
-            if (v.indexOf('21.558') !== -1 || v.indexOf('21.000') !== -1) netMarginVal = parseNum(v)
+
+            let prevLabel = ''
+            if (r > 0 && rows[r - 1] && rows[r - 1][c]) {
+              prevLabel = normalizeHeader(rows[r - 1][c])
+            }
+
+            if (prevLabel.indexOf('faturamento') !== -1) {
+              monthlyRevenue = parseNum(v)
+            } else if (prevLabel.indexOf('custo') !== -1) {
+              totalCost = parseNum(v)
+            } else if (
+              prevLabel.indexOf('ebitda') !== -1 ||
+              prevLabel.indexOf('margem operacional') !== -1
+            ) {
+              ebitdaMargin = parseNum(v)
+            } else if (prevLabel.indexOf('ocupacao') !== -1) {
+              occupationPct = parseNum(v)
+            } else if (prevLabel.indexOf('ponderado') !== -1) {
+              weightedPipeline = parseNum(v)
+            } else if (prevLabel.indexOf('previsto') !== -1) {
+              pipelineTotal = parseNum(v)
+            } else if (prevLabel.indexOf('liquida') !== -1) {
+              netMarginVal = parseNum(v)
+            } else {
+              if (v.indexOf('%') !== -1 && occupationPct === 0) {
+                occupationPct = parseNum(v)
+              }
+            }
           }
         }
         continue
       }
 
-      // SECTION 1: Clientes
+      // SECTION 1: CLIENTES
       if (currentSection === 1) {
+        if (sectionHeaders.length === 0) {
+          if (firstCol.toLowerCase() === 'cliente') {
+            sectionHeaders = line.map((h) => (h || '').trim())
+            continue
+          }
+        }
         if (firstCol === 'Cliente' || firstCol.indexOf('TOTAL') !== -1 || firstCol === '') continue
+
         const clientName = firstCol
         const scope = line[1] || ''
         const rev = parseNum(line[2])
@@ -138,9 +180,20 @@ cronAdd('daily_sheet_sync', '0 6 * * *', () => {
         const allocCost = parseNum(line[4])
         const marginR = parseNum(line[5])
         const marginP = parseNum(line[6])
-        const status = line[7] || (rev > 0 ? 'Ativo' : 'Pausado')
+        let status = (line[7] || '').trim()
+        if (!status) {
+          status = rev > 0 ? 'Ativo' : 'Pausado'
+        }
 
-        // Upsert clients_revenue
+        const extraFields = {}
+        for (let c = 8; c < line.length; c++) {
+          const val = (line[c] || '').trim()
+          if (val) {
+            const headerName = sectionHeaders[c] || 'Coluna ' + (c + 1)
+            extraFields[headerName] = val
+          }
+        }
+
         let rec
         try {
           rec = $app.findFirstRecordByData('clients_revenue', 'client', clientName)
@@ -157,13 +210,23 @@ cronAdd('daily_sheet_sync', '0 6 * * *', () => {
         rec.set('margin_pct', marginP)
         rec.set('status', status)
         rec.set('order_index', clientOrder++)
+        rec.set('extra_fields', extraFields)
         $app.save(rec)
+        importedClientIds.push(rec.id)
+        continue
       }
 
-      // SECTION 2: Equipe
+      // SECTION 2: EQUIPE
       if (currentSection === 2) {
+        if (sectionHeaders.length === 0) {
+          if (firstCol.toLowerCase() === 'colaborador') {
+            sectionHeaders = line.map((h) => (h || '').trim())
+            continue
+          }
+        }
         if (firstCol === 'Colaborador' || firstCol.indexOf('TOTAL') !== -1 || firstCol === '')
           continue
+
         const memberName = firstCol
         const role = line[1] || ''
         const salary = parseNum(line[2])
@@ -171,12 +234,28 @@ cronAdd('daily_sheet_sync', '0 6 * * *', () => {
         const hourlyCost = parseNum(line[4])
         const allocHours = parseNum(line[5])
         const occPct = parseNum(line[6])
-        const status = line[7] || (occPct > 100 ? 'Sobrecarga' : 'Disponível')
+        let status = (line[7] || '').trim()
+        if (!status) {
+          status = occPct > 100 ? 'Sobrecarga' : 'Disponível'
+        }
 
         let bondType = 'Time interno'
         if (memberName.indexOf('Lucas') !== -1) bondType = 'Sócio'
-        else if (memberName.indexOf('CONTRATAÇÃO') !== -1) bondType = 'Vaga'
-        else if (memberName.indexOf('parceir') !== -1) bondType = 'Parceiro'
+        else if (
+          memberName.toUpperCase().indexOf('CONTRATAÇÃO') !== -1 ||
+          memberName.toUpperCase().indexOf('CONTRATACAO') !== -1
+        )
+          bondType = 'Vaga'
+        else if (memberName.toLowerCase().indexOf('parceir') !== -1) bondType = 'Parceiro'
+
+        const extraFields = {}
+        for (let c = 8; c < line.length; c++) {
+          const val = (line[c] || '').trim()
+          if (val) {
+            const headerName = sectionHeaders[c] || 'Coluna ' + (c + 1)
+            extraFields[headerName] = val
+          }
+        }
 
         let rec
         try {
@@ -195,20 +274,39 @@ cronAdd('daily_sheet_sync', '0 6 * * *', () => {
         rec.set('occupation_pct', occPct)
         rec.set('status', status)
         rec.set('order_index', teamOrder++)
+        rec.set('extra_fields', extraFields)
         $app.save(rec)
+        importedTeamIds.push(rec.id)
+        continue
       }
 
-      // SECTION 3: Pipeline
+      // SECTION 3: PIPELINE
       if (currentSection === 3) {
+        if (sectionHeaders.length === 0) {
+          if (firstCol.toLowerCase() === 'oportunidade') {
+            sectionHeaders = line.map((h) => (h || '').trim())
+            continue
+          }
+        }
         if (firstCol === 'Oportunidade' || firstCol.indexOf('TOTAL') !== -1 || firstCol === '')
           continue
+
         const oppName = firstCol
         const stage = line[1] || ''
         const prevValue = parseNum(line[2])
         const prob = parseNum(line[3])
         const pondValue = parseNum(line[4])
-        const forecastDate = line[5] || ''
+        const forecastDate = (line[5] || '').trim()
         const estHours = (line[6] || '').trim()
+
+        const extraFields = {}
+        for (let c = 7; c < line.length; c++) {
+          const val = (line[c] || '').trim()
+          if (val) {
+            const headerName = sectionHeaders[c] || 'Coluna ' + (c + 1)
+            extraFields[headerName] = val
+          }
+        }
 
         let rec
         try {
@@ -223,14 +321,61 @@ cronAdd('daily_sheet_sync', '0 6 * * *', () => {
         rec.set('probability_pct', prob)
         rec.set('weighted_value', pondValue)
         if (forecastDate) rec.set('forecast_date', forecastDate)
-        if (estHours)
+        if (estHours) {
           rec.set('estimated_hours', estHours.indexOf('h') === -1 ? estHours + 'h' : estHours)
+        }
         rec.set('order_index', pipeOrder++)
+        rec.set('extra_fields', extraFields)
         $app.save(rec)
+        importedPipeIds.push(rec.id)
+        continue
       }
     }
 
-    // Upsert dashboard_metrics
+    // Dynamic fallback calculation if KPI banner was incomplete
+    const allClients = $app.findRecordsByFilter('clients_revenue', '', '', 100, 0)
+    let calcRev = 0
+    let calcClientHours = 0
+    let activeCount = 0
+    for (let i = 0; i < allClients.length; i++) {
+      const c = allClients[i]
+      if (c.getString('status') === 'Ativo') {
+        calcRev += c.getInt('revenue') || 0
+        calcClientHours += c.getFloat('hours_month') || 0
+        activeCount++
+      }
+    }
+
+    const allTeam = $app.findRecordsByFilter('team_occupation', '', '', 100, 0)
+    let calcSalary = 0
+    let calcCap = 0
+    let calcAlloc = 0
+    for (let i = 0; i < allTeam.length; i++) {
+      const t = allTeam[i]
+      calcSalary += t.getFloat('salary') || 0
+      calcCap += t.getFloat('capacity_hours') || 0
+      calcAlloc += t.getFloat('allocated_hours') || 0
+    }
+
+    const allPipe = $app.findRecordsByFilter('pipeline_opportunities', '', '', 100, 0)
+    let calcPipeTotal = 0
+    let calcPipeWeighted = 0
+    for (let i = 0; i < allPipe.length; i++) {
+      const p = allPipe[i]
+      calcPipeTotal += p.getFloat('forecast_value') || 0
+      calcPipeWeighted += p.getFloat('weighted_value') || 0
+    }
+
+    if (monthlyRevenue <= 0 && calcRev > 0) monthlyRevenue = calcRev
+    if (totalCost <= 0) totalCost = calcSalary + 6125
+    if (ebitdaMargin <= 0 && monthlyRevenue > 0) ebitdaMargin = monthlyRevenue - totalCost
+    if (netMarginVal <= 0 && monthlyRevenue > 0)
+      netMarginVal = Math.round(ebitdaMargin - monthlyRevenue * 0.1633)
+    if (occupationPct <= 0 && calcCap > 0) occupationPct = (calcAlloc / calcCap) * 100
+    if (weightedPipeline <= 0) weightedPipeline = calcPipeWeighted
+    if (pipelineTotal <= 0) pipelineTotal = calcPipeTotal
+
+    // Save dashboard_metrics
     let mRec
     try {
       const existingM = $app.findRecordsByFilter('dashboard_metrics', '', '', 1, 0)
@@ -249,9 +394,12 @@ cronAdd('daily_sheet_sync', '0 6 * * *', () => {
     mRec.set('ebitda_margin', ebitdaMargin)
     mRec.set('net_margin_value', netMarginVal)
     mRec.set('net_margin_pct', monthlyRevenue > 0 ? (netMarginVal / monthlyRevenue) * 100 : 28.3)
+    mRec.set('team_hours_allocated', Math.round(calcAlloc))
+    mRec.set('team_hours_capacity', Math.round(calcCap))
     mRec.set('team_occupation_pct', occupationPct)
     mRec.set('weighted_pipeline', weightedPipeline)
     mRec.set('pipeline_total_value', pipelineTotal)
+    mRec.set('active_contracts_count', activeCount)
     mRec.set('synced_at', new Date().toISOString())
     mRec.set('period_label', 'Setembro 2026')
     $app.save(mRec)
@@ -262,7 +410,7 @@ cronAdd('daily_sheet_sync', '0 6 * * *', () => {
   }
 })
 
-// Also provide manual sync endpoint for authenticated triggers
+// Manual sync endpoint for authenticated triggers
 routerAdd(
   'POST',
   '/backend/v1/dashboard/sync-now',
@@ -330,26 +478,40 @@ routerAdd(
 
       const parseNum = (str) => {
         if (!str) return 0
-        let clean = str.replace(/[R$\s%h+]/g, '')
+        let clean = String(str).replace(/[R$\s%h+]/g, '')
         clean = clean.replace(/\./g, '')
         clean = clean.replace(/,/g, '.')
         const val = parseFloat(clean)
         return isNaN(val) ? 0 : val
       }
 
+      const normalizeHeader = (h) => {
+        if (!h) return ''
+        return String(h)
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .trim()
+      }
+
       const rows = parseCSVRows(raw)
-      let currentSection = 0
+      let currentSection = 0 // 0=kpi, 1=clients, 2=team, 3=pipeline
       let clientOrder = 1
       let teamOrder = 1
       let pipeOrder = 1
 
-      let monthlyRevenue = 74200
-      let totalCost = 40525
-      let ebitdaMargin = 33675
-      let occupationPct = 52.0
-      let weightedPipeline = 50670
-      let pipelineTotal = 104500
-      let netMarginVal = 21000
+      let sectionHeaders = []
+      const importedClientIds = []
+      const importedTeamIds = []
+      const importedPipeIds = []
+
+      let monthlyRevenue = 0
+      let totalCost = 0
+      let ebitdaMargin = 0
+      let occupationPct = 0
+      let weightedPipeline = 0
+      let pipelineTotal = 0
+      let netMarginVal = 0
 
       for (let r = 0; r < rows.length; r++) {
         const line = rows[r]
@@ -357,42 +519,71 @@ routerAdd(
 
         if (firstCol.indexOf('1. VISÃO DE CLIENTES') !== -1) {
           currentSection = 1
+          sectionHeaders = []
           continue
         }
         if (firstCol.indexOf('2. OCUPAÇÃO & CUSTO-HORA') !== -1) {
           currentSection = 2
+          sectionHeaders = []
           continue
         }
         if (firstCol.indexOf('3. PIPELINE COMERCIAL') !== -1) {
           currentSection = 3
+          sectionHeaders = []
           continue
         }
 
+        // SECTION 0: KPI BANNER
         if (currentSection === 0) {
-          if (
-            line.some(
-              (c) => (c && c.indexOf('R$ 74.200') !== -1) || (c && c.indexOf('74.200') !== -1),
-            )
-          ) {
+          const lineText = line.join(' ')
+          if (lineText.indexOf('R$') !== -1 || lineText.indexOf('%') !== -1) {
             for (let c = 0; c < line.length; c++) {
-              const v = line[c]
+              const v = (line[c] || '').trim()
               if (!v) continue
-              if (v.indexOf('74') !== -1 && monthlyRevenue === 74200) monthlyRevenue = parseNum(v)
-              if (v.indexOf('40.525') !== -1) totalCost = parseNum(v)
-              if (v.indexOf('33.675') !== -1) ebitdaMargin = parseNum(v)
-              if (v.indexOf('52,0%') !== -1 || v.indexOf('52%') !== -1) occupationPct = parseNum(v)
-              if (v.indexOf('50.670') !== -1) weightedPipeline = parseNum(v)
-              if (v.indexOf('104.500') !== -1) pipelineTotal = parseNum(v)
-              if (v.indexOf('21.558') !== -1 || v.indexOf('21.000') !== -1)
+
+              let prevLabel = ''
+              if (r > 0 && rows[r - 1] && rows[r - 1][c]) {
+                prevLabel = normalizeHeader(rows[r - 1][c])
+              }
+
+              if (prevLabel.indexOf('faturamento') !== -1) {
+                monthlyRevenue = parseNum(v)
+              } else if (prevLabel.indexOf('custo') !== -1) {
+                totalCost = parseNum(v)
+              } else if (
+                prevLabel.indexOf('ebitda') !== -1 ||
+                prevLabel.indexOf('margem operacional') !== -1
+              ) {
+                ebitdaMargin = parseNum(v)
+              } else if (prevLabel.indexOf('ocupacao') !== -1) {
+                occupationPct = parseNum(v)
+              } else if (prevLabel.indexOf('ponderado') !== -1) {
+                weightedPipeline = parseNum(v)
+              } else if (prevLabel.indexOf('previsto') !== -1) {
+                pipelineTotal = parseNum(v)
+              } else if (prevLabel.indexOf('liquida') !== -1) {
                 netMarginVal = parseNum(v)
+              } else {
+                if (v.indexOf('%') !== -1 && occupationPct === 0) {
+                  occupationPct = parseNum(v)
+                }
+              }
             }
           }
           continue
         }
 
+        // SECTION 1: CLIENTES
         if (currentSection === 1) {
+          if (sectionHeaders.length === 0) {
+            if (firstCol.toLowerCase() === 'cliente') {
+              sectionHeaders = line.map((h) => (h || '').trim())
+              continue
+            }
+          }
           if (firstCol === 'Cliente' || firstCol.indexOf('TOTAL') !== -1 || firstCol === '')
             continue
+
           const clientName = firstCol
           const scope = line[1] || ''
           const rev = parseNum(line[2])
@@ -400,7 +591,19 @@ routerAdd(
           const allocCost = parseNum(line[4])
           const marginR = parseNum(line[5])
           const marginP = parseNum(line[6])
-          const status = line[7] || (rev > 0 ? 'Ativo' : 'Pausado')
+          let status = (line[7] || '').trim()
+          if (!status) {
+            status = rev > 0 ? 'Ativo' : 'Pausado'
+          }
+
+          const extraFields = {}
+          for (let c = 8; c < line.length; c++) {
+            const val = (line[c] || '').trim()
+            if (val) {
+              const headerName = sectionHeaders[c] || 'Coluna ' + (c + 1)
+              extraFields[headerName] = val
+            }
+          }
 
           let rec
           try {
@@ -418,12 +621,23 @@ routerAdd(
           rec.set('margin_pct', marginP)
           rec.set('status', status)
           rec.set('order_index', clientOrder++)
+          rec.set('extra_fields', extraFields)
           $app.save(rec)
+          importedClientIds.push(rec.id)
+          continue
         }
 
+        // SECTION 2: EQUIPE
         if (currentSection === 2) {
+          if (sectionHeaders.length === 0) {
+            if (firstCol.toLowerCase() === 'colaborador') {
+              sectionHeaders = line.map((h) => (h || '').trim())
+              continue
+            }
+          }
           if (firstCol === 'Colaborador' || firstCol.indexOf('TOTAL') !== -1 || firstCol === '')
             continue
+
           const memberName = firstCol
           const role = line[1] || ''
           const salary = parseNum(line[2])
@@ -431,12 +645,28 @@ routerAdd(
           const hourlyCost = parseNum(line[4])
           const allocHours = parseNum(line[5])
           const occPct = parseNum(line[6])
-          const status = line[7] || (occPct > 100 ? 'Sobrecarga' : 'Disponível')
+          let status = (line[7] || '').trim()
+          if (!status) {
+            status = occPct > 100 ? 'Sobrecarga' : 'Disponível'
+          }
 
           let bondType = 'Time interno'
           if (memberName.indexOf('Lucas') !== -1) bondType = 'Sócio'
-          else if (memberName.indexOf('CONTRATAÇÃO') !== -1) bondType = 'Vaga'
-          else if (memberName.indexOf('parceir') !== -1) bondType = 'Parceiro'
+          else if (
+            memberName.toUpperCase().indexOf('CONTRATAÇÃO') !== -1 ||
+            memberName.toUpperCase().indexOf('CONTRATACAO') !== -1
+          )
+            bondType = 'Vaga'
+          else if (memberName.toLowerCase().indexOf('parceir') !== -1) bondType = 'Parceiro'
+
+          const extraFields = {}
+          for (let c = 8; c < line.length; c++) {
+            const val = (line[c] || '').trim()
+            if (val) {
+              const headerName = sectionHeaders[c] || 'Coluna ' + (c + 1)
+              extraFields[headerName] = val
+            }
+          }
 
           let rec
           try {
@@ -455,19 +685,39 @@ routerAdd(
           rec.set('occupation_pct', occPct)
           rec.set('status', status)
           rec.set('order_index', teamOrder++)
+          rec.set('extra_fields', extraFields)
           $app.save(rec)
+          importedTeamIds.push(rec.id)
+          continue
         }
 
+        // SECTION 3: PIPELINE
         if (currentSection === 3) {
+          if (sectionHeaders.length === 0) {
+            if (firstCol.toLowerCase() === 'oportunidade') {
+              sectionHeaders = line.map((h) => (h || '').trim())
+              continue
+            }
+          }
           if (firstCol === 'Oportunidade' || firstCol.indexOf('TOTAL') !== -1 || firstCol === '')
             continue
+
           const oppName = firstCol
           const stage = line[1] || ''
           const prevValue = parseNum(line[2])
           const prob = parseNum(line[3])
           const pondValue = parseNum(line[4])
-          const forecastDate = line[5] || ''
+          const forecastDate = (line[5] || '').trim()
           const estHours = (line[6] || '').trim()
+
+          const extraFields = {}
+          for (let c = 7; c < line.length; c++) {
+            const val = (line[c] || '').trim()
+            if (val) {
+              const headerName = sectionHeaders[c] || 'Coluna ' + (c + 1)
+              extraFields[headerName] = val
+            }
+          }
 
           let rec
           try {
@@ -482,13 +732,61 @@ routerAdd(
           rec.set('probability_pct', prob)
           rec.set('weighted_value', pondValue)
           if (forecastDate) rec.set('forecast_date', forecastDate)
-          if (estHours)
+          if (estHours) {
             rec.set('estimated_hours', estHours.indexOf('h') === -1 ? estHours + 'h' : estHours)
+          }
           rec.set('order_index', pipeOrder++)
+          rec.set('extra_fields', extraFields)
           $app.save(rec)
+          importedPipeIds.push(rec.id)
+          continue
         }
       }
 
+      // Dynamic fallback calculation if KPI banner was incomplete
+      const allClients = $app.findRecordsByFilter('clients_revenue', '', '', 100, 0)
+      let calcRev = 0
+      let calcClientHours = 0
+      let activeCount = 0
+      for (let i = 0; i < allClients.length; i++) {
+        const c = allClients[i]
+        if (c.getString('status') === 'Ativo') {
+          calcRev += c.getInt('revenue') || 0
+          calcClientHours += c.getFloat('hours_month') || 0
+          activeCount++
+        }
+      }
+
+      const allTeam = $app.findRecordsByFilter('team_occupation', '', '', 100, 0)
+      let calcSalary = 0
+      let calcCap = 0
+      let calcAlloc = 0
+      for (let i = 0; i < allTeam.length; i++) {
+        const t = allTeam[i]
+        calcSalary += t.getFloat('salary') || 0
+        calcCap += t.getFloat('capacity_hours') || 0
+        calcAlloc += t.getFloat('allocated_hours') || 0
+      }
+
+      const allPipe = $app.findRecordsByFilter('pipeline_opportunities', '', '', 100, 0)
+      let calcPipeTotal = 0
+      let calcPipeWeighted = 0
+      for (let i = 0; i < allPipe.length; i++) {
+        const p = allPipe[i]
+        calcPipeTotal += p.getFloat('forecast_value') || 0
+        calcPipeWeighted += p.getFloat('weighted_value') || 0
+      }
+
+      if (monthlyRevenue <= 0 && calcRev > 0) monthlyRevenue = calcRev
+      if (totalCost <= 0) totalCost = calcSalary + 6125
+      if (ebitdaMargin <= 0 && monthlyRevenue > 0) ebitdaMargin = monthlyRevenue - totalCost
+      if (netMarginVal <= 0 && monthlyRevenue > 0)
+        netMarginVal = Math.round(ebitdaMargin - monthlyRevenue * 0.1633)
+      if (occupationPct <= 0 && calcCap > 0) occupationPct = (calcAlloc / calcCap) * 100
+      if (weightedPipeline <= 0) weightedPipeline = calcPipeWeighted
+      if (pipelineTotal <= 0) pipelineTotal = calcPipeTotal
+
+      // Save dashboard_metrics
       let mRec
       try {
         const existingM = $app.findRecordsByFilter('dashboard_metrics', '', '', 1, 0)
@@ -500,22 +798,31 @@ routerAdd(
         mRec = new Record(col)
       }
 
+      const nowIso = new Date().toISOString()
       mRec.set('monthly_revenue', monthlyRevenue)
       mRec.set('total_cost', totalCost)
       mRec.set('ebitda_margin', ebitdaMargin)
       mRec.set('net_margin_value', netMarginVal)
       mRec.set('net_margin_pct', monthlyRevenue > 0 ? (netMarginVal / monthlyRevenue) * 100 : 28.3)
+      mRec.set('team_hours_allocated', Math.round(calcAlloc))
+      mRec.set('team_hours_capacity', Math.round(calcCap))
       mRec.set('team_occupation_pct', occupationPct)
       mRec.set('weighted_pipeline', weightedPipeline)
       mRec.set('pipeline_total_value', pipelineTotal)
-      mRec.set('synced_at', new Date().toISOString())
+      mRec.set('active_contracts_count', activeCount)
+      mRec.set('synced_at', nowIso)
       mRec.set('period_label', 'Setembro 2026')
       $app.save(mRec)
 
       return e.json(200, {
         success: true,
         message: 'Sincronização concluída com sucesso',
-        synced_at: new Date().toISOString(),
+        synced_at: nowIso,
+        counts: {
+          clients: importedClientIds.length,
+          team: importedTeamIds.length,
+          pipeline: importedPipeIds.length,
+        },
       })
     } catch (err) {
       return e.json(500, { error: 'Erro durante sincronização: ' + String(err) })

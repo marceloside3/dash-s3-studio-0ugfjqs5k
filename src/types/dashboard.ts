@@ -31,6 +31,7 @@ export interface ClientRevenue extends RecordModel {
   margin_pct: number
   status: 'Ativo' | 'Pausado' | string
   order_index?: number
+  extra_fields?: Record<string, string | number>
 }
 
 export interface TeamOccupation extends RecordModel {
@@ -44,6 +45,7 @@ export interface TeamOccupation extends RecordModel {
   occupation_pct: number
   status: 'Sobrecarga' | 'Disponível' | 'Equilibrado' | string
   order_index?: number
+  extra_fields?: Record<string, string | number>
 }
 
 export interface PipelineOpportunity extends RecordModel {
@@ -55,4 +57,5 @@ export interface PipelineOpportunity extends RecordModel {
   forecast_date: string
   estimated_hours: string
   order_index?: number
+  extra_fields?: Record<string, string | number>
 }

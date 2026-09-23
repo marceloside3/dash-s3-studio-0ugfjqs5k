@@ -125,15 +125,20 @@ export default function Index() {
     try {
       const res = await pb.send('/backend/v1/dashboard/sync-now', { method: 'POST' })
       if (res && res.success) {
-        setSyncNotice('Dados sincronizados com o Google Sheets!')
+        const countsInfo = res.counts
+          ? ` (${res.counts.clients} clientes, ${res.counts.team} membros, ${res.counts.pipeline} oportunidades)`
+          : ''
+        setSyncNotice('Dados sincronizados com o Google Sheets!' + countsInfo)
         await loadData()
-        setTimeout(() => setSyncNotice(null), 4000)
+        setTimeout(() => setSyncNotice(null), 5000)
       } else {
         setSyncNotice('Aviso: ' + (res?.error || 'Não foi possível sincronizar agora.'))
       }
-    } catch (err) {
-      setSyncNotice('Falha ao sincronizar dados da planilha.')
-      setTimeout(() => setSyncNotice(null), 4000)
+    } catch (err: any) {
+      console.error('Manual sync error:', err)
+      const msg = err?.data?.error || err?.message || 'Falha ao sincronizar dados da planilha.'
+      setSyncNotice('Erro: ' + msg)
+      setTimeout(() => setSyncNotice(null), 5000)
     } finally {
       setSyncing(false)
     }
