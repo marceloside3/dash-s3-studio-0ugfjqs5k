@@ -1,5 +1,5 @@
-// Daily cron sync at 06:00
-cronAdd('daily_sheet_sync', '0 6 * * *', () => {
+// Hourly cron sync (every hour at minute 0)
+cronAdd('daily_sheet_sync', '0 * * * *', () => {
   const sheetUrl =
     'https://docs.google.com/spreadsheets/d/1sF4Q2HmFtfhdHPw1qXv0HjcZDouNJTE4/gviz/tq?tqx=out:csv'
 
@@ -14,13 +14,13 @@ cronAdd('daily_sheet_sync', '0 6 * * *', () => {
     })
 
     if (res.statusCode !== 200) {
-      console.log('[DailySync] Failed to fetch sheet, status:', res.statusCode)
+      console.log('[HourlySync] Failed to fetch sheet, status:', res.statusCode)
       return
     }
 
     const raw = res.raw || ''
     if (!raw || raw.length < 50) {
-      console.log('[DailySync] Sheet response empty or too small')
+      console.log('[HourlySync] Sheet response empty or too small')
       return
     }
 
@@ -82,8 +82,20 @@ cronAdd('daily_sheet_sync', '0 6 * * *', () => {
         .trim()
     }
 
+    const isInternalGhost = (name) => {
+      const lower = String(name || '')
+        .toLowerCase()
+        .trim()
+      return (
+        lower === 'site3 studio' ||
+        lower === 'side3 studio' ||
+        lower === 'site três studio' ||
+        lower === 'site tres studio'
+      )
+    }
+
     const rows = parseCSVRows(raw)
-    console.log('[DailySync] Total rows parsed:', rows.length)
+    console.log('[HourlySync] Total rows parsed:', rows.length)
 
     let currentSection = 0 // 0=kpi, 1=clients, 2=team, 3=pipeline
     let clientOrder = 1
@@ -183,6 +195,11 @@ cronAdd('daily_sheet_sync', '0 6 * * *', () => {
         let status = (line[7] || '').trim()
         if (!status) {
           status = rev > 0 ? 'Ativo' : 'Pausado'
+        }
+
+        // Only active clients are synced. Internal agency rows or inactive/paused contracts are excluded
+        if (status.toLowerCase() !== 'ativo' || isInternalGhost(clientName)) {
+          continue
         }
 
         const extraFields = {}
@@ -332,6 +349,51 @@ cronAdd('daily_sheet_sync', '0 6 * * *', () => {
       }
     }
 
+    // Mirroring: remove any records from clients_revenue that were not imported (orphaned/removed from sheet)
+    if (importedClientIds.length > 0) {
+      try {
+        const existingClients = $app.findRecordsByFilter('clients_revenue', '', '', 500, 0)
+        for (let i = 0; i < existingClients.length; i++) {
+          const ec = existingClients[i]
+          if (importedClientIds.indexOf(ec.id) === -1 || isInternalGhost(ec.getString('client'))) {
+            $app.delete(ec)
+          }
+        }
+      } catch (cleanErr) {
+        console.log('[HourlySync] Error pruning orphan clients:', cleanErr)
+      }
+    }
+
+    // Prune orphan team members
+    if (importedTeamIds.length > 0) {
+      try {
+        const existingTeam = $app.findRecordsByFilter('team_occupation', '', '', 500, 0)
+        for (let i = 0; i < existingTeam.length; i++) {
+          const et = existingTeam[i]
+          if (importedTeamIds.indexOf(et.id) === -1) {
+            $app.delete(et)
+          }
+        }
+      } catch (cleanErr) {
+        console.log('[HourlySync] Error pruning orphan team:', cleanErr)
+      }
+    }
+
+    // Prune orphan pipeline opportunities
+    if (importedPipeIds.length > 0) {
+      try {
+        const existingPipe = $app.findRecordsByFilter('pipeline_opportunities', '', '', 500, 0)
+        for (let i = 0; i < existingPipe.length; i++) {
+          const ep = existingPipe[i]
+          if (importedPipeIds.indexOf(ep.id) === -1) {
+            $app.delete(ep)
+          }
+        }
+      } catch (cleanErr) {
+        console.log('[HourlySync] Error pruning orphan pipeline:', cleanErr)
+      }
+    }
+
     // Dynamic fallback calculation if KPI banner was incomplete
     const allClients = $app.findRecordsByFilter('clients_revenue', '', '', 100, 0)
     let calcRev = 0
@@ -404,9 +466,9 @@ cronAdd('daily_sheet_sync', '0 6 * * *', () => {
     mRec.set('period_label', 'Setembro 2026')
     $app.save(mRec)
 
-    console.log('[DailySync] Sync completed successfully at ' + new Date().toISOString())
+    console.log('[HourlySync] Sync completed successfully at ' + new Date().toISOString())
   } catch (err) {
-    console.log('[DailySync] Error during sync:', err)
+    console.log('[HourlySync] Error during sync:', err)
   }
 })
 
@@ -492,6 +554,18 @@ routerAdd(
           .normalize('NFD')
           .replace(/[\u0300-\u036f]/g, '')
           .trim()
+      }
+
+      const isInternalGhost = (name) => {
+        const lower = String(name || '')
+          .toLowerCase()
+          .trim()
+        return (
+          lower === 'site3 studio' ||
+          lower === 'side3 studio' ||
+          lower === 'site três studio' ||
+          lower === 'site tres studio'
+        )
       }
 
       const rows = parseCSVRows(raw)
@@ -594,6 +668,11 @@ routerAdd(
           let status = (line[7] || '').trim()
           if (!status) {
             status = rev > 0 ? 'Ativo' : 'Pausado'
+          }
+
+          // Only active clients are synced. Internal agency rows or inactive/paused contracts are excluded
+          if (status.toLowerCase() !== 'ativo' || isInternalGhost(clientName)) {
+            continue
           }
 
           const extraFields = {}
@@ -740,6 +819,54 @@ routerAdd(
           $app.save(rec)
           importedPipeIds.push(rec.id)
           continue
+        }
+      }
+
+      // Mirroring: remove any records from clients_revenue that were not imported (orphaned/removed from sheet)
+      if (importedClientIds.length > 0) {
+        try {
+          const existingClients = $app.findRecordsByFilter('clients_revenue', '', '', 500, 0)
+          for (let i = 0; i < existingClients.length; i++) {
+            const ec = existingClients[i]
+            if (
+              importedClientIds.indexOf(ec.id) === -1 ||
+              isInternalGhost(ec.getString('client'))
+            ) {
+              $app.delete(ec)
+            }
+          }
+        } catch (cleanErr) {
+          console.log('[ManualSync] Error pruning orphan clients:', cleanErr)
+        }
+      }
+
+      // Prune orphan team members
+      if (importedTeamIds.length > 0) {
+        try {
+          const existingTeam = $app.findRecordsByFilter('team_occupation', '', '', 500, 0)
+          for (let i = 0; i < existingTeam.length; i++) {
+            const et = existingTeam[i]
+            if (importedTeamIds.indexOf(et.id) === -1) {
+              $app.delete(et)
+            }
+          }
+        } catch (cleanErr) {
+          console.log('[ManualSync] Error pruning orphan team:', cleanErr)
+        }
+      }
+
+      // Prune orphan pipeline opportunities
+      if (importedPipeIds.length > 0) {
+        try {
+          const existingPipe = $app.findRecordsByFilter('pipeline_opportunities', '', '', 500, 0)
+          for (let i = 0; i < existingPipe.length; i++) {
+            const ep = existingPipe[i]
+            if (importedPipeIds.indexOf(ep.id) === -1) {
+              $app.delete(ep)
+            }
+          }
+        } catch (cleanErr) {
+          console.log('[ManualSync] Error pruning orphan pipeline:', cleanErr)
         }
       }
 

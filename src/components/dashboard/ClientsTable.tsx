@@ -16,9 +16,21 @@ const formatHours = (val: number | undefined) => {
 }
 
 export function ClientsTable({ clients }: ClientsTableProps) {
-  // Sort clients by order_index
+  // Filter out any internal ghost rows or inactive clients, then sort by order_index
   const sortedClients = React.useMemo(() => {
-    return [...clients].sort((a, b) => (a.order_index || 99) - (b.order_index || 99))
+    const isGhost = (name: string | undefined) => {
+      const lower = (name || '').toLowerCase().trim()
+      return (
+        lower === 'site3 studio' ||
+        lower === 'side3 studio' ||
+        lower === 'site três studio' ||
+        lower === 'site tres studio'
+      )
+    }
+
+    return [...clients]
+      .filter((c) => !isGhost(c.client) && (c.status || '').toLowerCase() === 'ativo')
+      .sort((a, b) => (a.order_index || 99) - (b.order_index || 99))
   }, [clients])
 
   // Extract extra columns dynamically from extra_fields

@@ -40,10 +40,21 @@ const defaultTeam = [
 ]
 
 export function DashboardCharts({ clients, team }: DashboardChartsProps) {
-  // Filter active clients for Chart 1
+  // Filter active clients for Chart 1 (excluding internal ghost rows)
   const clientData = React.useMemo(() => {
     if (!clients || clients.length === 0) return defaultClients
-    const active = clients.filter((c) => c.status === 'Ativo' && c.revenue > 0)
+    const isGhost = (name: string | undefined) => {
+      const lower = (name || '').toLowerCase().trim()
+      return (
+        lower === 'site3 studio' ||
+        lower === 'side3 studio' ||
+        lower === 'site três studio' ||
+        lower === 'site tres studio'
+      )
+    }
+    const active = clients.filter(
+      (c) => !isGhost(c.client) && (c.status || '').toLowerCase() === 'ativo' && c.revenue > 0,
+    )
     if (active.length === 0) return defaultClients
     return active.map((c) => ({
       client: c.client,
