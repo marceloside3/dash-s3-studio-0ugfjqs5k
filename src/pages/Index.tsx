@@ -1,0 +1,287 @@
+import React, { useEffect, useState, useCallback } from 'react'
+import pb from '@/lib/pocketbase/client'
+import { useAuth } from '@/contexts/AuthContext'
+import { useRealtime } from '@/hooks/use-realtime'
+import type {
+  DashboardMetrics,
+  ClientRevenue,
+  TeamOccupation,
+  PipelineOpportunity,
+  DashboardSettings,
+} from '@/types/dashboard'
+import { KpiCardsGrid } from '@/components/dashboard/KpiCardsGrid'
+import { DashboardCharts } from '@/components/dashboard/DashboardCharts'
+import { ClientsTable } from '@/components/dashboard/ClientsTable'
+import { TeamTable } from '@/components/dashboard/TeamTable'
+import { PipelineTable } from '@/components/dashboard/PipelineTable'
+import { DeactivationModal } from '@/components/dashboard/DeactivationModal'
+import { DeactivatedView } from '@/components/dashboard/DeactivatedView'
+import { Button } from '@/components/ui/button'
+import { LogOut, Power, RefreshCw } from 'lucide-react'
+
+export default function Index() {
+  const { logout, user } = useAuth()
+  const [metrics, setMetrics] = useState<DashboardMetrics | null>(null)
+  const [clients, setClients] = useState<ClientRevenue[]>([])
+  const [team, setTeam] = useState<TeamOccupation[]>([])
+  const [pipeline, setPipeline] = useState<PipelineOpportunity[]>([])
+  const [settings, setSettings] = useState<DashboardSettings | null>(null)
+  const [isDeactivated, setIsDeactivated] = useState(false)
+  const [modalOpen, setModalOpen] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [syncing, setSyncing] = useState(false)
+  const [syncNotice, setSyncNotice] = useState<string | null>(null)
+
+  const loadData = useCallback(async () => {
+    try {
+      // 1. Settings
+      try {
+        const settingsRes = await pb
+          .collection('dashboard_settings')
+          .getList<DashboardSettings>(1, 1)
+        if (settingsRes.items.length > 0) {
+          const s = settingsRes.items[0]
+          setSettings(s)
+          setIsDeactivated(Boolean(s.deactivated))
+        }
+      } catch (err) {
+        console.warn('Settings load warning:', err)
+      }
+
+      // 2. Metrics
+      try {
+        const metricsRes = await pb
+          .collection('dashboard_metrics')
+          .getList<DashboardMetrics>(1, 1, {
+            sort: '-created',
+          })
+        if (metricsRes.items.length > 0) {
+          setMetrics(metricsRes.items[0])
+        }
+      } catch (err) {
+        console.warn('Metrics load warning:', err)
+      }
+
+      // 3. Clients
+      try {
+        const clientsRes = await pb.collection('clients_revenue').getFullList<ClientRevenue>({
+          sort: 'order_index,created',
+        })
+        setClients(clientsRes)
+      } catch (err) {
+        console.warn('Clients load warning:', err)
+      }
+
+      // 4. Team
+      try {
+        const teamRes = await pb.collection('team_occupation').getFullList<TeamOccupation>({
+          sort: 'order_index,created',
+        })
+        setTeam(teamRes)
+      } catch (err) {
+        console.warn('Team load warning:', err)
+      }
+
+      // 5. Pipeline
+      try {
+        const pipelineRes = await pb
+          .collection('pipeline_opportunities')
+          .getFullList<PipelineOpportunity>({
+            sort: 'order_index,created',
+          })
+        setPipeline(pipelineRes)
+      } catch (err) {
+        console.warn('Pipeline load warning:', err)
+      }
+    } catch (err) {
+      console.error('Error loading dashboard data:', err)
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    loadData()
+  }, [loadData])
+
+  // Realtime subscription for settings (deactivated toggle)
+  useRealtime<DashboardSettings>('dashboard_settings', (e) => {
+    if (e.record) {
+      setSettings(e.record)
+      setIsDeactivated(Boolean(e.record.deactivated))
+    }
+  })
+
+  // Realtime subscription for metrics
+  useRealtime<DashboardMetrics>('dashboard_metrics', (e) => {
+    if (e.record) {
+      setMetrics(e.record)
+    }
+  })
+
+  const handleManualSync = async () => {
+    setSyncing(true)
+    setSyncNotice(null)
+    try {
+      const res = await pb.send('/backend/v1/dashboard/sync-now', { method: 'POST' })
+      if (res && res.success) {
+        setSyncNotice('Dados sincronizados com o Google Sheets!')
+        await loadData()
+        setTimeout(() => setSyncNotice(null), 4000)
+      } else {
+        setSyncNotice('Aviso: ' + (res?.error || 'Não foi possível sincronizar agora.'))
+      }
+    } catch (err) {
+      setSyncNotice('Falha ao sincronizar dados da planilha.')
+      setTimeout(() => setSyncNotice(null), 4000)
+    } finally {
+      setSyncing(false)
+    }
+  }
+
+  const periodLabel = metrics?.period_label || 'Setembro 2026'
+  const lastSyncDate = metrics?.synced_at
+    ? new Date(metrics.synced_at).toLocaleString('pt-BR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : null
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#ededed]">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 rounded-full border-2 border-[#ea3d83] border-t-transparent animate-spin" />
+          <span className="text-xs font-semibold tracking-wider text-[#5a5a5a] uppercase">
+            Carregando indicadores...
+          </span>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="min-h-screen bg-[#ededed] pb-[60px]">
+      <div className="max-w-[1040px] mx-auto p-[40px_24px_56px]">
+        {/* TOP HEADER */}
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+          <div className="text-[11px] font-bold tracking-[0.14em] uppercase text-[#8a8a8a]">
+            Governança, Operações & Finanças · {periodLabel}
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#5a5a5a] hidden md:inline">
+                {user?.name || user?.email}
+              </span>
+              <button
+                onClick={logout}
+                title="Sair"
+                className="text-[#8a8a8a] hover:text-black p-1 text-xs transition-colors flex items-center gap-1"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="text-[10px] font-bold uppercase tracking-wider">Sair</span>
+              </button>
+            </div>
+            <div className="w-[38px] h-[38px] rounded-full bg-[#ea3d83] shrink-0 grid place-items-center text-white font-extrabold text-[14px] shadow-sm">
+              S3
+            </div>
+          </div>
+        </div>
+
+        {/* CONTROLS STRIP (Deactivate / Manual Sync) */}
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6 pb-3 border-b border-[#d8d8d8]">
+          <div className="flex items-center gap-2 text-[11px] text-[#5a5a5a]">
+            {syncNotice ? (
+              <span className="font-bold text-[#ea3d83] animate-fade-in">{syncNotice}</span>
+            ) : lastSyncDate ? (
+              <span>
+                Planilha sincronizada em <strong>{lastSyncDate}</strong>
+              </span>
+            ) : (
+              <span>Modo estático ativo</span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={syncing}
+              onClick={handleManualSync}
+              className="h-8 rounded-none border-[#d8d8d8] bg-white text-[10.5px] font-bold uppercase tracking-wider text-[#5a5a5a] hover:text-black hover:bg-[#fafafa]"
+            >
+              <RefreshCw className={`w-3 h-3 mr-1.5 ${syncing ? 'animate-spin' : ''}`} />
+              {syncing ? 'Sincronizando...' : 'Atualizar planilha'}
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setModalOpen(true)}
+              className={`h-8 rounded-none border text-[10.5px] font-bold uppercase tracking-wider transition-colors ${
+                isDeactivated
+                  ? 'border-[#16a34a] text-[#16a34a] bg-green-50 hover:bg-green-100'
+                  : 'border-[#d8d8d8] bg-white text-[#5a5a5a] hover:text-black hover:bg-[#fafafa]'
+              }`}
+            >
+              <Power className="w-3 h-3 mr-1.5" />
+              {isDeactivated ? 'Reativar painel' : 'Desativar painel'}
+            </Button>
+          </div>
+        </div>
+
+        {/* MAIN BODY: Deactivated View vs Active Dashboard */}
+        {isDeactivated ? (
+          <DeactivatedView onReactivateClick={() => setModalOpen(true)} />
+        ) : (
+          <div className="animate-fade-in space-y-8">
+            {/* KPI Cards (6 cards) */}
+            <KpiCardsGrid metrics={metrics} />
+
+            {/* Charts Grid */}
+            <DashboardCharts clients={clients} team={team} />
+
+            {/* Section 1: Clientes, Faturamento & Rentabilidade */}
+            <ClientsTable clients={clients} />
+
+            {/* Section 2: Equipe, Capacidade & Ocupação Calibrada */}
+            <TeamTable team={team} />
+
+            {/* Section 3: Pipeline Comercial & Projeção */}
+            <PipelineTable pipeline={pipeline} />
+          </div>
+        )}
+
+        {/* FOOTER */}
+        <footer className="mt-10 pt-5 border-t border-[#d8d8d8] text-center space-y-1.5">
+          <div className="text-[11px] text-[#8a8a8a] uppercase tracking-[0.08em] font-semibold">
+            Side3 Studio · Governança, Capacidade & Operações · Relatório atualizado semanalmente
+          </div>
+          {lastSyncDate && (
+            <div className="text-[10px] text-[#a0a0a0] font-medium">
+              Atualizado em {lastSyncDate} via Google Sheets
+            </div>
+          )}
+        </footer>
+      </div>
+
+      {/* Deactivation / Reactivation Modal */}
+      <DeactivationModal
+        isOpen={modalOpen}
+        onClose={() => setModalOpen(false)}
+        currentDeactivated={isDeactivated}
+        onSuccess={(newState) => {
+          setIsDeactivated(newState)
+          if (settings) {
+            setSettings({ ...settings, deactivated: newState })
+          }
+        }}
+      />
+    </div>
+  )
+}

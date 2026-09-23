@@ -1,0 +1,446 @@
+{
+  "generatedAt": "2026-09-23T19:05:07.274Z",
+  "collections": [
+    {
+      "name": "users",
+      "type": "auth",
+      "apiRules": {
+        "list": "id = @request.auth.id",
+        "view": "id = @request.auth.id",
+        "create": "",
+        "update": "id = @request.auth.id",
+        "delete": "id = @request.auth.id"
+      },
+      "fields": [
+        {
+          "name": "name",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "avatar",
+          "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX `idx_tokenKey__pb_users_auth_` ON `users` (`tokenKey`)",
+        "CREATE UNIQUE INDEX `idx_email__pb_users_auth_` ON `users` (`email`) WHERE `email` != ''"
+      ]
+    },
+    {
+      "name": "dashboard_settings",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "deactivated",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "updated_by",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": []
+    },
+    {
+      "name": "dashboard_metrics",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "monthly_revenue",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "total_cost",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ebitda_margin",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "net_margin_value",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "net_margin_pct",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "team_hours_allocated",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "team_hours_capacity",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "team_occupation_pct",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "weighted_pipeline",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pipeline_total_value",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "active_contracts_count",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "period_label",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "synced_at",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": []
+    },
+    {
+      "name": "clients_revenue",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "client",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "scope",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "revenue",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "hours_month",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "allocated_cost",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "margin_amount",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "margin_pct",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "order_index",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_clients_status ON clients_revenue (status)",
+        "CREATE INDEX idx_clients_client ON clients_revenue (client)"
+      ]
+    },
+    {
+      "name": "team_occupation",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "member",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "role",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "bond_type",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "salary",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "capacity_hours",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "hourly_cost",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "allocated_hours",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "occupation_pct",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "order_index",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_team_status ON team_occupation (status)",
+        "CREATE INDEX idx_team_member ON team_occupation (member)"
+      ]
+    },
+    {
+      "name": "pipeline_opportunities",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "opportunity",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "stage",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "forecast_value",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "probability_pct",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "weighted_value",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "forecast_date",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "estimated_hours",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "order_index",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": ["CREATE INDEX idx_pipeline_stage ON pipeline_opportunities (stage)"]
+    }
+  ]
+}

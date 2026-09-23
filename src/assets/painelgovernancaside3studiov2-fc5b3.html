@@ -1,0 +1,1088 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Side3 Studio · Painel Executivo de Governança</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+      :root {
+        --pink: #ea3d83;
+        --pink-soft: rgba(234, 61, 131, 0.1);
+        --pink-line: rgba(234, 61, 131, 0.28);
+        --bg: #ededed;
+        --white: #ffffff;
+        --black: #000000;
+        --muted: #5a5a5a;
+        --faint: #8a8a8a;
+        --line: #d8d8d8;
+        --success: #16a34a;
+        --warning: #d97706;
+        --danger: #dc2626;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        font-family:
+          Montserrat,
+          system-ui,
+          -apple-system,
+          sans-serif;
+        background: var(--bg);
+        color: var(--black);
+        line-height: 1.45;
+        padding-bottom: 60px;
+      }
+      .page {
+        max-width: 1040px;
+        margin: 0 auto;
+        padding: 40px 24px 56px;
+      }
+
+      /* header */
+      .top {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 16px;
+        margin-bottom: 24px;
+      }
+      .brand {
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--faint);
+      }
+      .logo-box {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .logo {
+        width: 38px;
+        height: 38px;
+        border-radius: 50%;
+        background: var(--pink);
+        flex-shrink: 0;
+        display: grid;
+        place-items: center;
+        color: var(--white);
+        font-weight: 800;
+        font-size: 14px;
+      }
+
+      h1 {
+        font-size: clamp(24px, 4vw, 34px);
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        text-transform: uppercase;
+        line-height: 1.1;
+        margin-bottom: 12px;
+      }
+      h1 .pink {
+        color: var(--pink);
+      }
+      h1 .hl {
+        display: inline;
+        background: var(--black);
+        color: var(--white);
+        padding: 0 8px 2px;
+        box-decoration-break: clone;
+        -webkit-box-decoration-break: clone;
+      }
+
+      .lead {
+        max-width: 68ch;
+        font-size: 13.5px;
+        color: var(--muted);
+        margin-bottom: 22px;
+      }
+      .lead strong {
+        color: var(--black);
+        font-weight: 700;
+      }
+
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 28px;
+      }
+      .chip {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        background: var(--white);
+        border: 1px solid var(--line);
+        padding: 7px 12px;
+        border-radius: 999px;
+      }
+      .chip b {
+        color: var(--pink);
+        font-weight: 700;
+      }
+
+      /* callout */
+      .callout {
+        background: var(--white);
+        border-left: 4px solid var(--pink);
+        padding: 16px 18px;
+        margin-bottom: 28px;
+        border-radius: 0 4px 4px 0;
+      }
+      .callout .lab {
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--pink);
+        margin-bottom: 4px;
+      }
+      .callout p {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .callout p strong {
+        color: var(--black);
+      }
+
+      /* metrics grid (KPI Cards) */
+      .metrics {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 10px;
+        margin-bottom: 30px;
+      }
+      @media (max-width: 768px) {
+        .metrics {
+          grid-template-columns: 1fr 1fr;
+        }
+      }
+      @media (max-width: 520px) {
+        .metrics {
+          grid-template-columns: 1fr;
+        }
+      }
+      .m {
+        background: var(--white);
+        border: 1px solid var(--line);
+        padding: 16px 16px;
+        text-align: left;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+      .m.highlight {
+        border-color: var(--pink-line);
+        background: linear-gradient(180deg, var(--pink-soft), var(--white) 60%);
+      }
+      .m .k {
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--faint);
+        margin-bottom: 8px;
+      }
+      .m .v {
+        font-size: 22px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        color: var(--black);
+        margin-bottom: 4px;
+      }
+      .m .v.pink {
+        color: var(--pink);
+      }
+      .m .sub {
+        font-size: 11px;
+        color: var(--muted);
+        font-weight: 500;
+      }
+
+      /* section header */
+      .sec {
+        margin-bottom: 32px;
+      }
+      .sec-h {
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--black);
+        margin-bottom: 14px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .sec-h::after {
+        content: '';
+        flex: 1;
+        height: 1px;
+        background: var(--line);
+      }
+
+      /* charts grid */
+      .charts-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+        margin-bottom: 32px;
+      }
+      @media (max-width: 768px) {
+        .charts-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .chart-box {
+        background: var(--white);
+        border: 1px solid var(--line);
+        padding: 18px 16px;
+      }
+      .chart-box h3 {
+        font-size: 13px;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        margin-bottom: 4px;
+      }
+      .chart-box p {
+        font-size: 11.5px;
+        color: var(--muted);
+        margin-bottom: 14px;
+      }
+      .chart-wrapper {
+        position: relative;
+        height: 240px;
+        width: 100%;
+      }
+
+      /* tables */
+      .tbl-wrap {
+        background: var(--white);
+        border: 1px solid var(--line);
+        overflow-x: auto;
+        margin-bottom: 32px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12px;
+        text-align: left;
+      }
+      th {
+        background: #f7f7f7;
+        color: var(--faint);
+        font-weight: 800;
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--line);
+        white-space: nowrap;
+      }
+      td {
+        padding: 12px 14px;
+        border-bottom: 1px solid #eeeeee;
+        color: var(--black);
+        vertical-align: middle;
+      }
+      tr:hover td {
+        background: #fafafa;
+      }
+      tr.total-tr td {
+        background: #f7f7f7;
+        font-weight: 800;
+        border-top: 2px solid var(--black);
+        border-bottom: none;
+        color: var(--black);
+      }
+      .num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        font-weight: 600;
+      }
+      .badge {
+        display: inline-block;
+        padding: 2px 7px;
+        border-radius: 4px;
+        font-size: 9.5px;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .badge-active {
+        background: rgba(22, 163, 74, 0.12);
+        color: var(--success);
+      }
+      .badge-paused {
+        background: rgba(217, 119, 6, 0.12);
+        color: var(--warning);
+      }
+      .badge-alert {
+        background: rgba(220, 38, 38, 0.12);
+        color: var(--danger);
+      }
+      .badge-pink {
+        background: var(--pink-soft);
+        color: var(--pink);
+      }
+
+      /* progress bars */
+      .bar-bg {
+        width: 100%;
+        height: 5px;
+        background: #e5e5e5;
+        border-radius: 999px;
+        overflow: hidden;
+        margin-top: 3px;
+      }
+      .bar-fill {
+        height: 100%;
+        background: var(--pink);
+        border-radius: 999px;
+      }
+      .bar-fill.alert {
+        background: var(--danger);
+      }
+      .bar-fill.safe {
+        background: var(--success);
+      }
+
+      footer {
+        margin-top: 40px;
+        padding-top: 20px;
+        border-top: 1px solid var(--line);
+        text-align: center;
+        font-size: 11px;
+        color: var(--faint);
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <!-- TOP HEADER -->
+      <div class="top">
+        <div class="brand">Governança, Operações & Finanças · Setembro 2026</div>
+        <div class="logo-box">
+          <div class="logo">S3</div>
+        </div>
+      </div>
+
+      <h1>
+        Painel Executivo <span class="pink">Side3 Studio</span><br /><span class="hl"
+          >Operação & Rentabilidade</span
+        >
+      </h1>
+
+      <p class="lead">
+        Visão integrada da agência: faturamento recorrente, margem EBITDA, lucro líquido após
+        impostos, capacidade produtiva calibrada com atrito real e pipeline comercial projetado.
+      </p>
+
+      <!-- CHIPS -->
+      <div class="chips">
+        <div class="chip">Contratos Ativos: <b>7 Clientes</b></div>
+        <div class="chip">Ocupação do Time: <b>52,0% (683h / 1.312h)</b></div>
+        <div class="chip">Margem EBITDA: <b>45,4%</b></div>
+        <div class="chip">Margem Líquida Real: <b>~R$ 21.000 (28,3%)</b></div>
+        <div class="chip">Pipeline Ponderado: <b>R$ 50.670</b></div>
+      </div>
+
+      <!-- HIGHLIGHT CALLOUT -->
+      <div class="callout">
+        <div class="lab">Diagnóstico Operacional</div>
+        <p>
+          A operação alcançou <strong>R$ 74.200,00 de receita mensal</strong> com
+          <strong>R$ 33.675,09 de Margem Operacional / EBITDA</strong>. Descontada a provisão
+          tributária média (16,33%), a <strong>Margem Líquida Real é de ~R$ 21.000,00</strong>. Com
+          o modelo de horas calibradas (incorporando reuniões, atrito e ajustes reais), a equipe
+          atua em <strong>52,0% de utilização</strong>, mantendo capacidade livre de
+          <strong>629 horas mensais</strong> para absorver os novos fechamentos do pipeline
+          comercial.
+        </p>
+      </div>
+
+      <!-- KPI CARDS (6 CARDS) -->
+      <div class="metrics">
+        <div class="m">
+          <div class="k">Faturamento Mensal</div>
+          <div class="v pink">R$ 74.200</div>
+          <div class="sub">7 contratos ativos vigentes</div>
+        </div>
+
+        <div class="m">
+          <div class="k">Custo Operacional Total</div>
+          <div class="v">R$ 40.525</div>
+          <div class="sub">Folha R$ 34,4k + Fixo R$ 6,1k</div>
+        </div>
+
+        <div class="m highlight">
+          <div class="k">Margem Operacional / EBITDA</div>
+          <div class="v pink">R$ 33.675</div>
+          <div class="sub">45,4% de margem sobre a receita</div>
+        </div>
+
+        <div class="m highlight">
+          <div class="k">Margem Líquida Real</div>
+          <div class="v pink">R$ 21.000</div>
+          <div class="sub">~28,3% após impostos (16,33%)</div>
+        </div>
+
+        <div class="m">
+          <div class="k">Ocupação da Equipe</div>
+          <div class="v">
+            683h
+            <span style="font-size: 14px; color: var(--faint); font-weight: 500">/ 1.312h</span>
+          </div>
+          <div class="sub">52,0% de taxa de utilização real</div>
+        </div>
+
+        <div class="m">
+          <div class="k">Pipeline Comercial</div>
+          <div class="v">
+            R$ 50.670
+            <span style="font-size: 12px; color: var(--pink); font-weight: 700">pond.</span>
+          </div>
+          <div class="sub">Valor Previsto Real: <strong>R$ 104.500</strong></div>
+        </div>
+      </div>
+
+      <!-- CHARTS -->
+      <div class="charts-grid">
+        <div class="chart-box">
+          <h3>Rentabilidade por Contrato</h3>
+          <p>Faturamento (R$) vs. Custo Operacional Alocado (R$)</p>
+          <div class="chart-wrapper">
+            <canvas id="chartRentabilidade"></canvas>
+          </div>
+        </div>
+
+        <div class="chart-box">
+          <h3>Ocupação Calibrada do Time</h3>
+          <p>Horas Alocadas Reais vs. Horas Contratadas</p>
+          <div class="chart-wrapper">
+            <canvas id="chartOcupacao"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- SECTION 1: CLIENTES & FATURAMENTO -->
+      <div class="sec">
+        <div class="sec-h">1. Clientes, Faturamento & Rentabilidade</div>
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Cliente</th>
+                <th>Escopo de Entrega</th>
+                <th class="num">Faturamento</th>
+                <th class="num">Horas/Mês</th>
+                <th class="num">Custo Alocado</th>
+                <th class="num">Margem (R$)</th>
+                <th class="num">Margem (%)</th>
+                <th style="text-align: center">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Tachyonix</strong></td>
+                <td style="color: var(--muted); font-size: 11px">
+                  Growth, Founder-Led, Podcast, Vídeo, Social & TI
+                </td>
+                <td class="num">R$ 25.000,00</td>
+                <td class="num">239,0h</td>
+                <td class="num">R$ 9.802,35</td>
+                <td class="num" style="color: var(--success)">R$ 15.197,65</td>
+                <td class="num" style="color: var(--success); font-weight: 700">60,8%</td>
+                <td style="text-align: center"><span class="badge badge-active">Ativo</span></td>
+              </tr>
+              <tr>
+                <td><strong>Kidszone</strong></td>
+                <td style="color: var(--muted); font-size: 11px">
+                  Social Media, Vídeos Reels, Criativos & TI
+                </td>
+                <td class="num">R$ 25.000,00</td>
+                <td class="num">88,0h</td>
+                <td class="num">R$ 4.093,85</td>
+                <td class="num" style="color: var(--success)">R$ 20.906,15</td>
+                <td class="num" style="color: var(--success); font-weight: 700">83,6%</td>
+                <td style="text-align: center"><span class="badge badge-active">Ativo</span></td>
+              </tr>
+              <tr>
+                <td><strong>Província</strong></td>
+                <td style="color: var(--muted); font-size: 11px">
+                  Social Media, Materiais Extras & Atendimento
+                </td>
+                <td class="num">R$ 7.500,00</td>
+                <td class="num">50,0h</td>
+                <td class="num">R$ 2.420,92</td>
+                <td class="num" style="color: var(--success)">R$ 5.079,08</td>
+                <td class="num" style="color: var(--success); font-weight: 700">67,7%</td>
+                <td style="text-align: center"><span class="badge badge-active">Ativo</span></td>
+              </tr>
+              <tr>
+                <td><strong>Deepsoft</strong></td>
+                <td style="color: var(--muted); font-size: 11px">
+                  Social Media, ABM / Social Selling & TI
+                </td>
+                <td class="num">R$ 5.200,00</td>
+                <td class="num">111,7h</td>
+                <td class="num">R$ 4.172,08</td>
+                <td class="num" style="color: var(--warning)">R$ 1.027,92</td>
+                <td class="num" style="color: var(--warning); font-weight: 700">19,8%</td>
+                <td style="text-align: center"><span class="badge badge-active">Ativo</span></td>
+              </tr>
+              <tr>
+                <td><strong>Peri</strong></td>
+                <td style="color: var(--muted); font-size: 11px">
+                  Social Media, Artes Paralelas & Atendimento Side3
+                </td>
+                <td class="num">R$ 5.000,00</td>
+                <td class="num">84,0h</td>
+                <td class="num">R$ 3.230,89</td>
+                <td class="num" style="color: var(--success)">R$ 1.769,11</td>
+                <td class="num" style="color: var(--success); font-weight: 700">35,4%</td>
+                <td style="text-align: center"><span class="badge badge-active">Ativo</span></td>
+              </tr>
+              <tr>
+                <td><strong>Padoca</strong></td>
+                <td style="color: var(--muted); font-size: 11px">
+                  Escopo pontual / Fee de transição
+                </td>
+                <td class="num">R$ 3.500,00</td>
+                <td class="num">0,0h</td>
+                <td class="num">R$ 0,00</td>
+                <td class="num" style="color: var(--success)">R$ 3.500,00</td>
+                <td class="num" style="color: var(--success); font-weight: 700">100,0%</td>
+                <td style="text-align: center"><span class="badge badge-active">Ativo</span></td>
+              </tr>
+              <tr>
+                <td><strong>B4</strong></td>
+                <td style="color: var(--muted); font-size: 11px">
+                  Gestão de Tráfego Pago, Criativos & Vídeos Apoio
+                </td>
+                <td class="num">R$ 3.000,00</td>
+                <td class="num">57,0h</td>
+                <td class="num">R$ 2.806,10</td>
+                <td class="num" style="color: var(--warning)">R$ 193,90</td>
+                <td class="num" style="color: var(--warning); font-weight: 700">6,5%</td>
+                <td style="text-align: center"><span class="badge badge-active">Ativo</span></td>
+              </tr>
+              <tr>
+                <td style="color: var(--faint)"><strong>Side3 Studio</strong></td>
+                <td style="color: var(--faint); font-size: 11px">
+                  Marca Própria / Estratégia Interna
+                </td>
+                <td class="num" style="color: var(--faint)">R$ 0,00</td>
+                <td class="num" style="color: var(--faint)">0,0h</td>
+                <td class="num" style="color: var(--faint)">R$ 0,00</td>
+                <td class="num" style="color: var(--faint)">R$ 0,00</td>
+                <td class="num" style="color: var(--faint)">-</td>
+                <td style="text-align: center"><span class="badge badge-paused">Pausado</span></td>
+              </tr>
+              <tr class="total-tr">
+                <td colspan="2">TOTAL CONTRATOS ATIVOS</td>
+                <td class="num" style="color: var(--pink); font-size: 14px">R$ 74.200,00</td>
+                <td class="num">629,7h</td>
+                <td class="num">R$ 26.526,19</td>
+                <td class="num" style="color: var(--success); font-size: 14px">R$ 47.673,81</td>
+                <td class="num" style="color: var(--success)">64,3%</td>
+                <td></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- SECTION 2: EQUIPE & OCUPAÇÃO -->
+      <div class="sec">
+        <div class="sec-h">2. Equipe, Capacidade & Ocupação Calibrada</div>
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Colaborador</th>
+                <th>Função / Especialidade</th>
+                <th>Vínculo</th>
+                <th class="num">Remuneração</th>
+                <th class="num">Capacidade</th>
+                <th class="num">Custo-Hora</th>
+                <th class="num">Alocado</th>
+                <th style="width: 140px">Ocupação Real</th>
+                <th style="text-align: center">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Lucas Santos</strong></td>
+                <td style="color: var(--muted); font-size: 11px">
+                  Operações / Estratégia / Growth
+                </td>
+                <td><span class="badge badge-pink">Sócio</span></td>
+                <td class="num">R$ 12.000,00</td>
+                <td class="num">160h</td>
+                <td class="num">R$ 75,00</td>
+                <td class="num" style="color: var(--pink); font-weight: 700">202,0h</td>
+                <td>
+                  <div
+                    style="
+                      display: flex;
+                      justify-content: space-between;
+                      font-size: 10px;
+                      font-weight: 700;
+                    "
+                  >
+                    <span>126,3%</span>
+                  </div>
+                  <div class="bar-bg"><div class="bar-fill alert" style="width: 100%"></div></div>
+                </td>
+                <td style="text-align: center">
+                  <span class="badge badge-alert">Sobrecarga</span>
+                </td>
+              </tr>
+              <tr>
+                <td><strong>Natália Oliveira</strong></td>
+                <td style="color: var(--muted); font-size: 11px">Criação & Design Gráfico</td>
+                <td><span class="badge">Time interno</span></td>
+                <td class="num">R$ 2.000,00</td>
+                <td class="num">160h</td>
+                <td class="num">R$ 12,50</td>
+                <td class="num">105,0h</td>
+                <td>
+                  <div
+                    style="
+                      display: flex;
+                      justify-content: space-between;
+                      font-size: 10px;
+                      font-weight: 700;
+                    "
+                  >
+                    <span>65,6%</span>
+                  </div>
+                  <div class="bar-bg"><div class="bar-fill safe" style="width: 65.6%"></div></div>
+                </td>
+                <td style="text-align: center">
+                  <span class="badge badge-active">Disponível</span>
+                </td>
+              </tr>
+              <tr>
+                <td><strong>EM CONTRATAÇÃO</strong></td>
+                <td style="color: var(--muted); font-size: 11px">
+                  Atendimento / CS (Alinhamentos)
+                </td>
+                <td><span class="badge badge-pink">Vaga</span></td>
+                <td class="num">R$ 3.000,00</td>
+                <td class="num">160h</td>
+                <td class="num">R$ 18,75</td>
+                <td class="num">100,0h</td>
+                <td>
+                  <div
+                    style="
+                      display: flex;
+                      justify-content: space-between;
+                      font-size: 10px;
+                      font-weight: 700;
+                    "
+                  >
+                    <span>62,5%</span>
+                  </div>
+                  <div class="bar-bg"><div class="bar-fill safe" style="width: 62.5%"></div></div>
+                </td>
+                <td style="text-align: center">
+                  <span class="badge badge-active">Disponível</span>
+                </td>
+              </tr>
+              <tr>
+                <td><strong>Bruno</strong></td>
+                <td style="color: var(--muted); font-size: 11px">Edição de Vídeo & Motion</td>
+                <td><span class="badge">Time interno</span></td>
+                <td class="num">R$ 4.800,00</td>
+                <td class="num">112h</td>
+                <td class="num">R$ 42,86</td>
+                <td class="num">62,0h</td>
+                <td>
+                  <div
+                    style="
+                      display: flex;
+                      justify-content: space-between;
+                      font-size: 10px;
+                      font-weight: 700;
+                    "
+                  >
+                    <span>55,4%</span>
+                  </div>
+                  <div class="bar-bg"><div class="bar-fill safe" style="width: 55.4%"></div></div>
+                </td>
+                <td style="text-align: center">
+                  <span class="badge badge-active">Disponível</span>
+                </td>
+              </tr>
+              <tr>
+                <td><strong>Yuri</strong></td>
+                <td style="color: var(--muted); font-size: 11px">Criação & Design Gráfico</td>
+                <td><span class="badge">Time interno</span></td>
+                <td class="num">R$ 3.100,00</td>
+                <td class="num">160h</td>
+                <td class="num">R$ 19,38</td>
+                <td class="num">56,0h</td>
+                <td>
+                  <div
+                    style="
+                      display: flex;
+                      justify-content: space-between;
+                      font-size: 10px;
+                      font-weight: 700;
+                    "
+                  >
+                    <span>35,0%</span>
+                  </div>
+                  <div class="bar-bg"><div class="bar-fill" style="width: 35%"></div></div>
+                </td>
+                <td style="text-align: center">
+                  <span class="badge badge-active">Disponível</span>
+                </td>
+              </tr>
+              <tr>
+                <td><strong>Luciana Sendyk</strong></td>
+                <td style="color: var(--muted); font-size: 11px">Redação & Copywriting</td>
+                <td><span class="badge">Time interno</span></td>
+                <td class="num">R$ 2.000,00</td>
+                <td class="num">80h</td>
+                <td class="num">R$ 25,00</td>
+                <td class="num">54,0h</td>
+                <td>
+                  <div
+                    style="
+                      display: flex;
+                      justify-content: space-between;
+                      font-size: 10px;
+                      font-weight: 700;
+                    "
+                  >
+                    <span>67,5%</span>
+                  </div>
+                  <div class="bar-bg"><div class="bar-fill safe" style="width: 67.5%"></div></div>
+                </td>
+                <td style="text-align: center">
+                  <span class="badge badge-active">Disponível</span>
+                </td>
+              </tr>
+              <tr>
+                <td><strong>Gabriel</strong></td>
+                <td style="color: var(--muted); font-size: 11px">Criação & Design Gráfico</td>
+                <td><span class="badge">Time interno</span></td>
+                <td class="num">R$ 3.000,00</td>
+                <td class="num">160h</td>
+                <td class="num">R$ 18,75</td>
+                <td class="num">52,0h</td>
+                <td>
+                  <div
+                    style="
+                      display: flex;
+                      justify-content: space-between;
+                      font-size: 10px;
+                      font-weight: 700;
+                    "
+                  >
+                    <span>32,5%</span>
+                  </div>
+                  <div class="bar-bg"><div class="bar-fill" style="width: 32.5%"></div></div>
+                </td>
+                <td style="text-align: center">
+                  <span class="badge badge-active">Disponível</span>
+                </td>
+              </tr>
+              <tr>
+                <td><strong>Wesley</strong></td>
+                <td style="color: var(--muted); font-size: 11px">Desenvolvedor / TI</td>
+                <td><span class="badge">Time interno</span></td>
+                <td class="num">R$ 1.500,00</td>
+                <td class="num">160h</td>
+                <td class="num">R$ 9,38</td>
+                <td class="num">30,0h</td>
+                <td>
+                  <div
+                    style="
+                      display: flex;
+                      justify-content: space-between;
+                      font-size: 10px;
+                      font-weight: 700;
+                    "
+                  >
+                    <span>18,8%</span>
+                  </div>
+                  <div class="bar-bg"><div class="bar-fill" style="width: 18.8%"></div></div>
+                </td>
+                <td style="text-align: center">
+                  <span class="badge badge-active">Disponível</span>
+                </td>
+              </tr>
+              <tr>
+                <td><strong>Natalia Botelho</strong></td>
+                <td style="color: var(--muted); font-size: 11px">SDR / BDR / Social Selling</td>
+                <td><span class="badge">Time interno</span></td>
+                <td class="num">R$ 3.000,00</td>
+                <td class="num">160h</td>
+                <td class="num">R$ 18,75</td>
+                <td class="num">21,7h</td>
+                <td>
+                  <div
+                    style="
+                      display: flex;
+                      justify-content: space-between;
+                      font-size: 10px;
+                      font-weight: 700;
+                    "
+                  >
+                    <span>13,6%</span>
+                  </div>
+                  <div class="bar-bg"><div class="bar-fill" style="width: 13.6%"></div></div>
+                </td>
+                <td style="text-align: center">
+                  <span class="badge badge-active">Disponível</span>
+                </td>
+              </tr>
+              <tr class="total-tr">
+                <td colspan="3">TOTAL GERAL DA EQUIPE</td>
+                <td class="num" style="color: var(--pink); font-size: 14px">R$ 34.400,00</td>
+                <td class="num">1.312h</td>
+                <td class="num">R$ 21,85 méd</td>
+                <td class="num" style="color: var(--black)">682,7h</td>
+                <td>
+                  <div
+                    style="
+                      display: flex;
+                      justify-content: space-between;
+                      font-size: 10px;
+                      font-weight: 800;
+                    "
+                  >
+                    <span>52,0%</span>
+                  </div>
+                  <div class="bar-bg"><div class="bar-fill safe" style="width: 52%"></div></div>
+                </td>
+                <td style="text-align: center">
+                  <span class="badge badge-active">Equilibrado</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- SECTION 3: PIPELINE COMERCIAL -->
+      <div class="sec">
+        <div class="sec-h">3. Pipeline Comercial & Projeção</div>
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Oportunidade / Conta</th>
+                <th>Status / Etapa do Funil</th>
+                <th class="num">Valor Previsto (Real)</th>
+                <th class="num">Probabilidade</th>
+                <th class="num">Valor Ponderado</th>
+                <th style="text-align: center">Previsão</th>
+                <th class="num">Horas Estimadas</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Banco Arbi B2B</strong></td>
+                <td style="color: var(--muted); font-size: 11px">
+                  Proposta apresentada, aguardando retorno
+                </td>
+                <td class="num">R$ 23.700,00</td>
+                <td class="num" style="color: var(--success); font-weight: 700">70%</td>
+                <td class="num" style="color: var(--pink); font-weight: 700">R$ 16.590,00</td>
+                <td style="text-align: center; font-size: 11px">25/09/2026</td>
+                <td class="num">100h/mês</td>
+              </tr>
+              <tr>
+                <td><strong>Banco Arbi B2C</strong></td>
+                <td style="color: var(--muted); font-size: 11px">
+                  Proposta apresentada, aguardando retorno
+                </td>
+                <td class="num">R$ 17.500,00</td>
+                <td class="num" style="color: var(--success); font-weight: 700">70%</td>
+                <td class="num" style="color: var(--pink); font-weight: 700">R$ 12.250,00</td>
+                <td style="text-align: center; font-size: 11px">25/09/2026</td>
+                <td class="num">100h/mês</td>
+              </tr>
+              <tr>
+                <td><strong>AEROOH</strong></td>
+                <td style="color: var(--muted); font-size: 11px">
+                  Proposta apresentada, aguardando retorno
+                </td>
+                <td class="num">R$ 13.900,00</td>
+                <td class="num" style="color: var(--success); font-weight: 700">60%</td>
+                <td class="num" style="color: var(--pink); font-weight: 700">R$ 8.340,00</td>
+                <td style="text-align: center; font-size: 11px">25/09/2026</td>
+                <td class="num">82h/mês</td>
+              </tr>
+              <tr>
+                <td><strong>AIDU</strong></td>
+                <td style="color: var(--muted); font-size: 11px">
+                  Proposta apresentada, aguardando retorno
+                </td>
+                <td class="num">R$ 5.800,00</td>
+                <td class="num" style="color: var(--success); font-weight: 700">60%</td>
+                <td class="num" style="color: var(--pink); font-weight: 700">R$ 3.480,00</td>
+                <td style="text-align: center; font-size: 11px">25/09/2026</td>
+                <td class="num">0h</td>
+              </tr>
+              <tr>
+                <td><strong>Majô</strong></td>
+                <td style="color: var(--muted); font-size: 11px">
+                  Aguardando agenda para apresentar proposta
+                </td>
+                <td class="num">R$ 8.600,00</td>
+                <td class="num" style="color: var(--warning); font-weight: 700">35%</td>
+                <td class="num" style="color: var(--pink); font-weight: 700">R$ 3.010,00</td>
+                <td style="text-align: center; font-size: 11px">15/10/2026</td>
+                <td class="num">0h</td>
+              </tr>
+              <tr>
+                <td><strong>GumYum</strong></td>
+                <td style="color: var(--muted); font-size: 11px">
+                  Início de tratativas / Discovery
+                </td>
+                <td class="num">R$ 35.000,00</td>
+                <td class="num" style="color: var(--faint); font-weight: 700">20%</td>
+                <td class="num" style="color: var(--pink); font-weight: 700">R$ 7.000,00</td>
+                <td style="text-align: center; font-size: 11px">30/10/2026</td>
+                <td class="num">0h</td>
+              </tr>
+              <tr class="total-tr">
+                <td colspan="2">TOTAL DO PIPELINE COMERCIAL</td>
+                <td class="num" style="font-size: 14px; color: var(--black)">R$ 104.500,00</td>
+                <td class="num">52,5% méd</td>
+                <td class="num" style="color: var(--pink); font-size: 14px">R$ 50.670,00</td>
+                <td></td>
+                <td class="num" style="color: var(--success); font-weight: 800">
+                  +282h demandadas
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <footer>
+        Side3 Studio · Governança, Capacidade & Operações · Relatório atualizado semanalmente
+      </footer>
+    </div>
+
+    <script>
+      Chart.defaults.font.family = 'Montserrat, sans-serif'
+      Chart.defaults.color = '#5a5a5a'
+
+      // Chart 1: Rentabilidade
+      const ctxR = document.getElementById('chartRentabilidade').getContext('2d')
+      new Chart(ctxR, {
+        type: 'bar',
+        data: {
+          labels: ['Tachyonix', 'Kidszone', 'Província', 'Deepsoft', 'Peri', 'Padoca', 'B4'],
+          datasets: [
+            {
+              label: 'Faturamento (R$)',
+              data: [25000, 25000, 7500, 5200, 5000, 3500, 3000],
+              backgroundColor: '#ea3d83',
+              borderRadius: 4,
+            },
+            {
+              label: 'Custo Alocado (R$)',
+              data: [9802.35, 4093.85, 2420.92, 4172.08, 3230.89, 0, 2806.1],
+              backgroundColor: '#000000',
+              borderRadius: 4,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              position: 'top',
+              labels: { boxWidth: 10, font: { size: 10, weight: '700' } },
+            },
+          },
+          scales: {
+            x: { grid: { display: false } },
+            y: {
+              grid: { color: '#e5e5e5' },
+              ticks: { callback: (v) => 'R$ ' + v / 1000 + 'k' },
+            },
+          },
+        },
+      })
+
+      // Chart 2: Ocupação
+      const ctxO = document.getElementById('chartOcupacao').getContext('2d')
+      new Chart(ctxO, {
+        type: 'bar',
+        data: {
+          labels: [
+            'Lucas',
+            'Natália O.',
+            'CS Vaga',
+            'Bruno',
+            'Yuri',
+            'Luciana',
+            'Gabriel',
+            'Wesley',
+            'Natália B.',
+          ],
+          datasets: [
+            {
+              label: 'Horas Alocadas',
+              data: [202, 105, 100, 62, 56, 54, 52, 30, 21.7],
+              backgroundColor: function (context) {
+                return context.dataset.data[context.dataIndex] > 160 ? '#ea3d83' : '#222222'
+              },
+              borderRadius: 4,
+            },
+            {
+              label: 'Capacidade Contratada',
+              data: [160, 160, 160, 112, 160, 80, 160, 160, 160],
+              backgroundColor: '#d8d8d8',
+              borderRadius: 4,
+            },
+          ],
+        },
+        options: {
+          indexAxis: 'y',
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              position: 'top',
+              labels: { boxWidth: 10, font: { size: 10, weight: '700' } },
+            },
+          },
+          scales: {
+            x: {
+              grid: { color: '#e5e5e5' },
+              ticks: { callback: (v) => v + 'h' },
+            },
+            y: { grid: { display: false } },
+          },
+        },
+      })
+    </script>
+  </body>
+</html>
