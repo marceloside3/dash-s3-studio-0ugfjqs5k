@@ -67,8 +67,11 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
     const parseNum = (str) => {
       if (!str) return 0
       let clean = String(str).replace(/[R$\s%h+]/g, '')
-      clean = clean.replace(/\./g, '')
-      clean = clean.replace(/,/g, '.')
+      if (clean.indexOf(',') !== -1 && clean.indexOf('.') !== -1) {
+        clean = clean.replace(/\./g, '').replace(/,/g, '.')
+      } else if (clean.indexOf(',') !== -1) {
+        clean = clean.replace(/,/g, '.')
+      }
       const val = parseFloat(clean)
       return isNaN(val) ? 0 : val
     }
@@ -541,8 +544,11 @@ routerAdd(
       const parseNum = (str) => {
         if (!str) return 0
         let clean = String(str).replace(/[R$\s%h+]/g, '')
-        clean = clean.replace(/\./g, '')
-        clean = clean.replace(/,/g, '.')
+        if (clean.indexOf(',') !== -1 && clean.indexOf('.') !== -1) {
+          clean = clean.replace(/\./g, '').replace(/,/g, '.')
+        } else if (clean.indexOf(',') !== -1) {
+          clean = clean.replace(/,/g, '.')
+        }
         const val = parseFloat(clean)
         return isNaN(val) ? 0 : val
       }

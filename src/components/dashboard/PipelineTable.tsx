@@ -34,7 +34,14 @@ export function PipelineTable({ pipeline }: PipelineTableProps) {
   // Total demanded hours
   const totalHoursDemanded = sortedPipeline.reduce((acc, p) => {
     if (!p.estimated_hours) return acc
-    const num = parseFloat(p.estimated_hours.replace(/[^\d.]/g, ''))
+    // Handle pt-BR formatted strings with comma decimal (e.g. "100,0h", "82,0h", "100h/mês")
+    let clean = String(p.estimated_hours).replace(/[^\d,.]/g, '')
+    if (clean.includes(',') && clean.includes('.')) {
+      clean = clean.replace(/\./g, '').replace(',', '.')
+    } else if (clean.includes(',')) {
+      clean = clean.replace(',', '.')
+    }
+    const num = parseFloat(clean)
     return isNaN(num) ? acc : acc + num
   }, 0)
 
@@ -151,7 +158,7 @@ export function PipelineTable({ pipeline }: PipelineTableProps) {
               </td>
               <td></td>
               <td className="p-[12px_14px] text-right tabular-nums text-[#16a34a] font-extrabold whitespace-nowrap">
-                +{Math.round(totalHoursDemanded)}h demandadas
+                +{totalHoursDemanded.toFixed(1).replace('.', ',')}h demandadas
               </td>
               {dynamicColumns.map((colName) => (
                 <td key={colName} className="p-[12px_14px] border-b border-[#eeeeee]"></td>
