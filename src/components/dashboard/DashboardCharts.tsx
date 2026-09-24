@@ -18,19 +18,19 @@ interface DashboardChartsProps {
 }
 
 const defaultClients = [
-  { client: 'Tachyonix', revenue: 25000, allocated_cost: 9802.35 },
+  { client: 'Tachyonix', revenue: 25000, allocated_cost: 9165.0 },
   { client: 'Kidszone', revenue: 25000, allocated_cost: 4093.85 },
   { client: 'Província', revenue: 7500, allocated_cost: 2420.92 },
   { client: 'Deepsoft', revenue: 5200, allocated_cost: 4172.08 },
   { client: 'Peri', revenue: 5000, allocated_cost: 3230.89 },
-  { client: 'Padoca', revenue: 3500, allocated_cost: 0 },
-  { client: 'B4', revenue: 3000, allocated_cost: 2806.1 },
+  { client: 'Padoca', revenue: 3500, allocated_cost: 796.68 },
+  { client: 'B4', revenue: 3000, allocated_cost: 1531.4 },
 ]
 
 const defaultTeam = [
-  { member: 'Lucas Santos', allocated_hours: 202, capacity_hours: 160 },
+  { member: 'Lucas Santos', allocated_hours: 188, capacity_hours: 160 },
   { member: 'Natália Oliveira', allocated_hours: 105, capacity_hours: 160 },
-  { member: 'CS (Alinhamentos)', allocated_hours: 100, capacity_hours: 160 },
+  { member: 'CS (Contratação)', allocated_hours: 100, capacity_hours: 160 },
   { member: 'Bruno', allocated_hours: 62, capacity_hours: 112 },
   { member: 'Yuri', allocated_hours: 56, capacity_hours: 160 },
   { member: 'Luciana Sendyk', allocated_hours: 54, capacity_hours: 80 },
@@ -49,7 +49,9 @@ export function DashboardCharts({ clients, team }: DashboardChartsProps) {
         lower === 'site3 studio' ||
         lower === 'side3 studio' ||
         lower === 'site três studio' ||
-        lower === 'site tres studio'
+        lower === 'site tres studio' ||
+        lower === 'total contratos' ||
+        lower.startsWith('total')
       )
     }
     const active = clients.filter(

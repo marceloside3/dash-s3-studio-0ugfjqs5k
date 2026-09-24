@@ -14,10 +14,10 @@ export function KpiCardsGrid({ metrics }: KpiCardsGridProps) {
   const monthlyRevenue = metrics ? metrics.monthly_revenue : 74200
   const totalCost = metrics ? metrics.total_cost : 40525
   const ebitdaMargin = metrics ? metrics.ebitda_margin : 33675
-  const netMarginValue = metrics ? metrics.net_margin_value : 21000
-  const hoursAllocated = metrics ? metrics.team_hours_allocated : 683
+  const netMarginValue = metrics ? metrics.net_margin_value : 21558
+  const hoursAllocated = metrics ? metrics.team_hours_allocated : 669
   const hoursCapacity = metrics ? metrics.team_hours_capacity : 1312
-  const occupationPct = metrics ? metrics.team_occupation_pct : 52.0
+  const occupationPct = metrics ? metrics.team_occupation_pct : 51.0
   const weightedPipeline = metrics ? metrics.weighted_pipeline : 50670
   const pipelineTotal = metrics ? metrics.pipeline_total_value : 104500
   const activeContracts = metrics?.active_contracts_count || 7

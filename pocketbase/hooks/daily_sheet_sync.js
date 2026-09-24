@@ -64,16 +64,59 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
       return lines
     }
 
+    // Robust Brazilian PT-BR number parser
     const parseNum = (str) => {
-      if (!str) return 0
-      let clean = String(str).replace(/[R$\s%h+]/g, '')
-      if (clean.indexOf(',') !== -1 && clean.indexOf('.') !== -1) {
-        clean = clean.replace(/\./g, '').replace(/,/g, '.')
-      } else if (clean.indexOf(',') !== -1) {
-        clean = clean.replace(/,/g, '.')
+      if (str === null || str === undefined) return 0
+      let s = String(str).trim()
+      if (!s || s === '-' || s === '—' || s === '–' || s === 'N/A' || s === 'null') return 0
+
+      // Handle accounting parentheses negative e.g. "(1.500,00)" -> "-1500.00"
+      let isNegative = false
+      if (s.startsWith('(') && s.endsWith(')')) {
+        isNegative = true
+        s = s.slice(1, -1).trim()
+      } else if (s.startsWith('-')) {
+        isNegative = true
+        s = s.slice(1).trim()
       }
-      const val = parseFloat(clean)
-      return isNaN(val) ? 0 : val
+
+      // Remove currency prefix R$, units like h, %, +, non-breaking spaces, spaces
+      s = s.replace(/R\$/gi, '').replace(/[\s\u00A0%h+]/g, '')
+      if (!s) return 0
+
+      // Cases:
+      // 1. "74.200" or "104.500" -> thousand dot, NO comma!
+      // In PT-BR, R$ 74.200 is 74,200.00. If we do parseFloat("74.200") JS treats as 74.2!
+      // If there's a comma:
+      //   "74.200,00" -> dot is thousand, comma is decimal -> clean = "74200.00"
+      //   "52,0" -> comma is decimal -> clean = "52.0"
+      // If there's NO comma, but there is a dot:
+      //   Check how many digits after the last dot.
+      //   If exactly 3 digits after dot (e.g. 74.200 or 1.312 or 40.525), it's a Brazilian thousand separator!
+      //   Unless it's like 111.7 (1 digit after dot) -> that was a decimal dot.
+      if (s.indexOf(',') !== -1 && s.indexOf('.') !== -1) {
+        // Both exist: dots are thousand separators, comma is decimal
+        s = s.replace(/\./g, '').replace(/,/g, '.')
+      } else if (s.indexOf(',') !== -1) {
+        // Only comma exists: comma is decimal
+        s = s.replace(/,/g, '.')
+      } else if (s.indexOf('.') !== -1) {
+        // Only dot exists: could be PT-BR thousand separator (e.g. "74.200", "1.312", "104.500")
+        // or a decimal like "111.7"
+        const parts = s.split('.')
+        if (parts.length > 1) {
+          const lastPart = parts[parts.length - 1]
+          // If all subsequent parts have exactly 3 digits (e.g. 1.000.000 or 74.200), it's thousands!
+          const isThousands = parts.slice(1).every((p) => p.length === 3)
+          if (isThousands && parts[0].length >= 1 && parts[0].length <= 3) {
+            s = parts.join('')
+          }
+        }
+      }
+
+      const val = parseFloat(s)
+      if (isNaN(val)) return 0
+      return isNegative ? -val : val
     }
 
     const normalizeHeader = (h) => {
@@ -142,42 +185,57 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
       if (currentSection === 0) {
         const lineText = line.join(' ')
         if (lineText.indexOf('R$') !== -1 || lineText.indexOf('%') !== -1) {
+          // Collect labels from current or prior rows to match banner cells
           for (let c = 0; c < line.length; c++) {
             const v = (line[c] || '').trim()
-            if (!v) continue
+            if (!v || v === 'R$' || v === '%') continue
 
-            let prevLabel = ''
-            if (r > 0 && rows[r - 1] && rows[r - 1][c]) {
-              prevLabel = normalizeHeader(rows[r - 1][c])
+            // Look at labels above (r-1, r-2) across nearby columns (c, c-1, c+1)
+            let labelFound = ''
+            for (let rowBack = 1; rowBack <= 2; rowBack++) {
+              if (r - rowBack >= 0) {
+                const checkRow = rows[r - rowBack]
+                for (let colOffset = 0; colOffset <= 1; colOffset++) {
+                  const targetCol = c - colOffset
+                  if (targetCol >= 0 && checkRow[targetCol]) {
+                    const candidate = normalizeHeader(checkRow[targetCol])
+                    if (candidate.length > 2) {
+                      labelFound = candidate
+                      break
+                    }
+                  }
+                }
+                if (labelFound) break
+              }
             }
 
-            if (prevLabel.indexOf('faturamento') !== -1) {
-              monthlyRevenue = parseNum(v)
-            } else if (prevLabel.indexOf('custo') !== -1) {
-              totalCost = parseNum(v)
+            const valNum = parseNum(v)
+            if (labelFound.indexOf('faturamento') !== -1) {
+              if (valNum > 0) monthlyRevenue = valNum
+            } else if (labelFound.indexOf('custo') !== -1) {
+              if (valNum > 0) totalCost = valNum
             } else if (
-              prevLabel.indexOf('ebitda') !== -1 ||
-              prevLabel.indexOf('margem operacional') !== -1
+              labelFound.indexOf('ebitda') !== -1 ||
+              labelFound.indexOf('margem operacional') !== -1
             ) {
-              ebitdaMargin = parseNum(v)
-            } else if (prevLabel.indexOf('ocupacao') !== -1) {
-              occupationPct = parseNum(v)
-            } else if (prevLabel.indexOf('ponderado') !== -1) {
-              weightedPipeline = parseNum(v)
-            } else if (prevLabel.indexOf('previsto') !== -1) {
-              pipelineTotal = parseNum(v)
-            } else if (prevLabel.indexOf('liquida') !== -1) {
-              netMarginVal = parseNum(v)
+              if (valNum > 0) ebitdaMargin = valNum
+            } else if (labelFound.indexOf('ocupacao') !== -1) {
+              if (valNum > 0) occupationPct = valNum
+            } else if (labelFound.indexOf('ponderado') !== -1) {
+              if (valNum > 0) weightedPipeline = valNum
+            } else if (labelFound.indexOf('previsto') !== -1) {
+              if (valNum > 0) pipelineTotal = valNum
+            } else if (labelFound.indexOf('liquida') !== -1) {
+              if (valNum > 0) netMarginVal = valNum
             } else {
-              if (v.indexOf('%') !== -1 && occupationPct === 0) {
-                occupationPct = parseNum(v)
+              if (v.indexOf('%') !== -1 && occupationPct === 0 && valNum > 0 && valNum <= 100) {
+                occupationPct = valNum
               }
             }
           }
         }
         continue
       }
-
       // SECTION 1: CLIENTES
       if (currentSection === 1) {
         if (sectionHeaders.length === 0) {
@@ -397,21 +455,21 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
       }
     }
 
-    // Dynamic fallback calculation if KPI banner was incomplete
-    const allClients = $app.findRecordsByFilter('clients_revenue', '', '', 100, 0)
+    // Dynamic fallback calculation and sanity checks against active database records
+    const allClients = $app.findRecordsByFilter('clients_revenue', '', '', 200, 0)
     let calcRev = 0
     let calcClientHours = 0
     let activeCount = 0
     for (let i = 0; i < allClients.length; i++) {
       const c = allClients[i]
       if (c.getString('status') === 'Ativo') {
-        calcRev += c.getInt('revenue') || 0
+        calcRev += c.getFloat('revenue') || 0
         calcClientHours += c.getFloat('hours_month') || 0
         activeCount++
       }
     }
 
-    const allTeam = $app.findRecordsByFilter('team_occupation', '', '', 100, 0)
+    const allTeam = $app.findRecordsByFilter('team_occupation', '', '', 200, 0)
     let calcSalary = 0
     let calcCap = 0
     let calcAlloc = 0
@@ -422,7 +480,7 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
       calcAlloc += t.getFloat('allocated_hours') || 0
     }
 
-    const allPipe = $app.findRecordsByFilter('pipeline_opportunities', '', '', 100, 0)
+    const allPipe = $app.findRecordsByFilter('pipeline_opportunities', '', '', 200, 0)
     let calcPipeTotal = 0
     let calcPipeWeighted = 0
     for (let i = 0; i < allPipe.length; i++) {
@@ -431,14 +489,47 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
       calcPipeWeighted += p.getFloat('weighted_value') || 0
     }
 
-    if (monthlyRevenue <= 0 && calcRev > 0) monthlyRevenue = calcRev
-    if (totalCost <= 0) totalCost = calcSalary + 6125
-    if (ebitdaMargin <= 0 && monthlyRevenue > 0) ebitdaMargin = monthlyRevenue - totalCost
-    if (netMarginVal <= 0 && monthlyRevenue > 0)
+    // Sanity check: if monthlyRevenue from banner is missing or corrupted (< 1000 while active clients sum > 1000)
+    if (monthlyRevenue <= 0 || (calcRev > 1000 && monthlyRevenue < 1000)) {
+      monthlyRevenue = calcRev
+    }
+    // Fixed overhead in the model is R$ 6.125,00
+    const expectedTotalCost = calcSalary + 6125
+    if (totalCost <= 0 || (expectedTotalCost > 1000 && totalCost < 1000)) {
+      totalCost = expectedTotalCost
+    }
+    if (ebitdaMargin <= 0 || (monthlyRevenue > 1000 && ebitdaMargin < 1000)) {
+      ebitdaMargin = monthlyRevenue - totalCost
+    }
+    if (netMarginVal <= 0 || (monthlyRevenue > 1000 && netMarginVal < 1000)) {
       netMarginVal = Math.round(ebitdaMargin - monthlyRevenue * 0.1633)
-    if (occupationPct <= 0 && calcCap > 0) occupationPct = (calcAlloc / calcCap) * 100
-    if (weightedPipeline <= 0) weightedPipeline = calcPipeWeighted
-    if (pipelineTotal <= 0) pipelineTotal = calcPipeTotal
+    }
+    if (occupationPct <= 0 && calcCap > 0) {
+      occupationPct = (calcAlloc / calcCap) * 100
+    }
+    if (weightedPipeline <= 0 || (calcPipeWeighted > 1000 && weightedPipeline < 1000)) {
+      weightedPipeline = calcPipeWeighted
+    }
+    if (pipelineTotal <= 0 || (calcPipeTotal > 1000 && pipelineTotal < 1000)) {
+      pipelineTotal = calcPipeTotal
+    }
+
+    console.log(
+      '[HourlySync] Resolved metrics: Revenue=' +
+        monthlyRevenue +
+        ' Cost=' +
+        totalCost +
+        ' EBITDA=' +
+        ebitdaMargin +
+        ' NetMargin=' +
+        netMarginVal +
+        ' Occ%=' +
+        occupationPct +
+        ' PipePond=' +
+        weightedPipeline +
+        ' PipeTotal=' +
+        pipelineTotal,
+    )
 
     // Save dashboard_metrics
     let mRec
@@ -541,18 +632,51 @@ routerAdd(
         return lines
       }
 
+      // Robust Brazilian PT-BR number parser
       const parseNum = (str) => {
-        if (!str) return 0
-        let clean = String(str).replace(/[R$\s%h+]/g, '')
-        if (clean.indexOf(',') !== -1 && clean.indexOf('.') !== -1) {
-          clean = clean.replace(/\./g, '').replace(/,/g, '.')
-        } else if (clean.indexOf(',') !== -1) {
-          clean = clean.replace(/,/g, '.')
-        }
-        const val = parseFloat(clean)
-        return isNaN(val) ? 0 : val
-      }
+        if (str === null || str === undefined) return 0
+        let s = String(str).trim()
+        if (!s || s === '-' || s === '—' || s === '–' || s === 'N/A' || s === 'null') return 0
 
+        // Handle accounting parentheses negative e.g. "(1.500,00)" -> "-1500.00"
+        let isNegative = false
+        if (s.startsWith('(') && s.endsWith(')')) {
+          isNegative = true
+          s = s.slice(1, -1).trim()
+        } else if (s.startsWith('-')) {
+          isNegative = true
+          s = s.slice(1).trim()
+        }
+
+        // Remove currency prefix R$, units like h, %, +, non-breaking spaces, spaces
+        s = s.replace(/R\$/gi, '').replace(/[\s\u00A0%h+]/g, '')
+        if (!s) return 0
+
+        // Cases:
+        // 1. "74.200" or "104.500" -> thousand dot, NO comma!
+        // In PT-BR, R$ 74.200 is 74,200.00. If we do parseFloat("74.200") JS treats as 74.2!
+        if (s.indexOf(',') !== -1 && s.indexOf('.') !== -1) {
+          // Both exist: dots are thousand separators, comma is decimal
+          s = s.replace(/\./g, '').replace(/,/g, '.')
+        } else if (s.indexOf(',') !== -1) {
+          // Only comma exists: comma is decimal
+          s = s.replace(/,/g, '.')
+        } else if (s.indexOf('.') !== -1) {
+          // Only dot exists: could be PT-BR thousand separator (e.g. "74.200", "1.312", "104.500")
+          // or a decimal like "111.7"
+          const parts = s.split('.')
+          if (parts.length > 1) {
+            const isThousands = parts.slice(1).every((p) => p.length === 3)
+            if (isThousands && parts[0].length >= 1 && parts[0].length <= 3) {
+              s = parts.join('')
+            }
+          }
+        }
+
+        const val = parseFloat(s)
+        if (isNaN(val)) return 0
+        return isNegative ? -val : val
+      }
       const normalizeHeader = (h) => {
         if (!h) return ''
         return String(h)
@@ -617,35 +741,51 @@ routerAdd(
         if (currentSection === 0) {
           const lineText = line.join(' ')
           if (lineText.indexOf('R$') !== -1 || lineText.indexOf('%') !== -1) {
+            // Collect labels from current or prior rows to match banner cells
             for (let c = 0; c < line.length; c++) {
               const v = (line[c] || '').trim()
-              if (!v) continue
+              if (!v || v === 'R$' || v === '%') continue
 
-              let prevLabel = ''
-              if (r > 0 && rows[r - 1] && rows[r - 1][c]) {
-                prevLabel = normalizeHeader(rows[r - 1][c])
+              // Look at labels above (r-1, r-2) across nearby columns (c, c-1, c+1)
+              let labelFound = ''
+              for (let rowBack = 1; rowBack <= 2; rowBack++) {
+                if (r - rowBack >= 0) {
+                  const checkRow = rows[r - rowBack]
+                  for (let colOffset = 0; colOffset <= 1; colOffset++) {
+                    const targetCol = c - colOffset
+                    if (targetCol >= 0 && checkRow[targetCol]) {
+                      const candidate = normalizeHeader(checkRow[targetCol])
+                      if (candidate.length > 2) {
+                        labelFound = candidate
+                        break
+                      }
+                    }
+                  }
+                  if (labelFound) break
+                }
               }
 
-              if (prevLabel.indexOf('faturamento') !== -1) {
-                monthlyRevenue = parseNum(v)
-              } else if (prevLabel.indexOf('custo') !== -1) {
-                totalCost = parseNum(v)
+              const valNum = parseNum(v)
+              if (labelFound.indexOf('faturamento') !== -1) {
+                if (valNum > 0) monthlyRevenue = valNum
+              } else if (labelFound.indexOf('custo') !== -1) {
+                if (valNum > 0) totalCost = valNum
               } else if (
-                prevLabel.indexOf('ebitda') !== -1 ||
-                prevLabel.indexOf('margem operacional') !== -1
+                labelFound.indexOf('ebitda') !== -1 ||
+                labelFound.indexOf('margem operacional') !== -1
               ) {
-                ebitdaMargin = parseNum(v)
-              } else if (prevLabel.indexOf('ocupacao') !== -1) {
-                occupationPct = parseNum(v)
-              } else if (prevLabel.indexOf('ponderado') !== -1) {
-                weightedPipeline = parseNum(v)
-              } else if (prevLabel.indexOf('previsto') !== -1) {
-                pipelineTotal = parseNum(v)
-              } else if (prevLabel.indexOf('liquida') !== -1) {
-                netMarginVal = parseNum(v)
+                if (valNum > 0) ebitdaMargin = valNum
+              } else if (labelFound.indexOf('ocupacao') !== -1) {
+                if (valNum > 0) occupationPct = valNum
+              } else if (labelFound.indexOf('ponderado') !== -1) {
+                if (valNum > 0) weightedPipeline = valNum
+              } else if (labelFound.indexOf('previsto') !== -1) {
+                if (valNum > 0) pipelineTotal = valNum
+              } else if (labelFound.indexOf('liquida') !== -1) {
+                if (valNum > 0) netMarginVal = valNum
               } else {
-                if (v.indexOf('%') !== -1 && occupationPct === 0) {
-                  occupationPct = parseNum(v)
+                if (v.indexOf('%') !== -1 && occupationPct === 0 && valNum > 0 && valNum <= 100) {
+                  occupationPct = valNum
                 }
               }
             }
@@ -876,21 +1016,21 @@ routerAdd(
         }
       }
 
-      // Dynamic fallback calculation if KPI banner was incomplete
-      const allClients = $app.findRecordsByFilter('clients_revenue', '', '', 100, 0)
+      // Dynamic fallback calculation and sanity checks against active database records
+      const allClients = $app.findRecordsByFilter('clients_revenue', '', '', 200, 0)
       let calcRev = 0
       let calcClientHours = 0
       let activeCount = 0
       for (let i = 0; i < allClients.length; i++) {
         const c = allClients[i]
         if (c.getString('status') === 'Ativo') {
-          calcRev += c.getInt('revenue') || 0
+          calcRev += c.getFloat('revenue') || 0
           calcClientHours += c.getFloat('hours_month') || 0
           activeCount++
         }
       }
 
-      const allTeam = $app.findRecordsByFilter('team_occupation', '', '', 100, 0)
+      const allTeam = $app.findRecordsByFilter('team_occupation', '', '', 200, 0)
       let calcSalary = 0
       let calcCap = 0
       let calcAlloc = 0
@@ -901,7 +1041,7 @@ routerAdd(
         calcAlloc += t.getFloat('allocated_hours') || 0
       }
 
-      const allPipe = $app.findRecordsByFilter('pipeline_opportunities', '', '', 100, 0)
+      const allPipe = $app.findRecordsByFilter('pipeline_opportunities', '', '', 200, 0)
       let calcPipeTotal = 0
       let calcPipeWeighted = 0
       for (let i = 0; i < allPipe.length; i++) {
@@ -910,14 +1050,47 @@ routerAdd(
         calcPipeWeighted += p.getFloat('weighted_value') || 0
       }
 
-      if (monthlyRevenue <= 0 && calcRev > 0) monthlyRevenue = calcRev
-      if (totalCost <= 0) totalCost = calcSalary + 6125
-      if (ebitdaMargin <= 0 && monthlyRevenue > 0) ebitdaMargin = monthlyRevenue - totalCost
-      if (netMarginVal <= 0 && monthlyRevenue > 0)
+      // Sanity check: if monthlyRevenue from banner is missing or corrupted (< 1000 while active clients sum > 1000)
+      if (monthlyRevenue <= 0 || (calcRev > 1000 && monthlyRevenue < 1000)) {
+        monthlyRevenue = calcRev
+      }
+      // Fixed overhead in the model is R$ 6.125,00
+      const expectedTotalCost = calcSalary + 6125
+      if (totalCost <= 0 || (expectedTotalCost > 1000 && totalCost < 1000)) {
+        totalCost = expectedTotalCost
+      }
+      if (ebitdaMargin <= 0 || (monthlyRevenue > 1000 && ebitdaMargin < 1000)) {
+        ebitdaMargin = monthlyRevenue - totalCost
+      }
+      if (netMarginVal <= 0 || (monthlyRevenue > 1000 && netMarginVal < 1000)) {
         netMarginVal = Math.round(ebitdaMargin - monthlyRevenue * 0.1633)
-      if (occupationPct <= 0 && calcCap > 0) occupationPct = (calcAlloc / calcCap) * 100
-      if (weightedPipeline <= 0) weightedPipeline = calcPipeWeighted
-      if (pipelineTotal <= 0) pipelineTotal = calcPipeTotal
+      }
+      if (occupationPct <= 0 && calcCap > 0) {
+        occupationPct = (calcAlloc / calcCap) * 100
+      }
+      if (weightedPipeline <= 0 || (calcPipeWeighted > 1000 && weightedPipeline < 1000)) {
+        weightedPipeline = calcPipeWeighted
+      }
+      if (pipelineTotal <= 0 || (calcPipeTotal > 1000 && pipelineTotal < 1000)) {
+        pipelineTotal = calcPipeTotal
+      }
+
+      console.log(
+        '[ManualSync] Resolved metrics: Revenue=' +
+          monthlyRevenue +
+          ' Cost=' +
+          totalCost +
+          ' EBITDA=' +
+          ebitdaMargin +
+          ' NetMargin=' +
+          netMarginVal +
+          ' Occ%=' +
+          occupationPct +
+          ' PipePond=' +
+          weightedPipeline +
+          ' PipeTotal=' +
+          pipelineTotal,
+      )
 
       // Save dashboard_metrics
       let mRec

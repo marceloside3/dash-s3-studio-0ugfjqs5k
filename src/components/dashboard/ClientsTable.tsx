@@ -24,7 +24,9 @@ export function ClientsTable({ clients }: ClientsTableProps) {
         lower === 'site3 studio' ||
         lower === 'side3 studio' ||
         lower === 'site três studio' ||
-        lower === 'site tres studio'
+        lower === 'site tres studio' ||
+        lower === 'total contratos' ||
+        lower.startsWith('total')
       )
     }
 
