@@ -17,7 +17,10 @@ import { PipelineTable } from '@/components/dashboard/PipelineTable'
 import { DeactivationModal } from '@/components/dashboard/DeactivationModal'
 import { DeactivatedView } from '@/components/dashboard/DeactivatedView'
 import { Button } from '@/components/ui/button'
-import { LogOut, Power, RefreshCw } from 'lucide-react'
+import { LogOut, Power, RefreshCw, BarChart3, LineChart as LineChartIcon } from 'lucide-react'
+import { AnalyticalView } from '@/components/dashboard/AnalyticalView'
+import { getWeeklySnapshots, triggerManualSnapshot } from '@/services/snapshots'
+import type { WeeklySnapshot } from '@/types/dashboard'
 
 export default function Index() {
   const { logout } = useAuth()
@@ -31,6 +34,25 @@ export default function Index() {
   const [loading, setLoading] = useState(true)
   const [syncing, setSyncing] = useState(false)
   const [syncNotice, setSyncNotice] = useState<string | null>(null)
+
+  // Tabs: 'dashboard' (Visão Atual) vs 'analytical' (Histórico Analítico)
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'analytical'>('dashboard')
+  const [snapshots, setSnapshots] = useState<WeeklySnapshot[]>([])
+  const [loadingSnapshots, setLoadingSnapshots] = useState(false)
+  const [syncingSnapshot, setSyncingSnapshot] = useState(false)
+  const [snapshotNotice, setSnapshotNotice] = useState<string | null>(null)
+
+  const loadSnapshotsData = useCallback(async () => {
+    setLoadingSnapshots(true)
+    try {
+      const list = await getWeeklySnapshots()
+      setSnapshots(list)
+    } catch (err) {
+      console.warn('Snapshots load warning:', err)
+    } finally {
+      setLoadingSnapshots(false)
+    }
+  }, [])
 
   const loadData = useCallback(async () => {
     try {
@@ -93,16 +115,24 @@ export default function Index() {
       } catch (err) {
         console.warn('Pipeline load warning:', err)
       }
+
+      // 6. Snapshots
+      await loadSnapshotsData()
     } catch (err) {
       console.error('Error loading dashboard data:', err)
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [loadSnapshotsData])
 
   useEffect(() => {
     loadData()
   }, [loadData])
+
+  // Realtime subscription for weekly snapshots
+  useRealtime<WeeklySnapshot>('weekly_snapshots', () => {
+    loadSnapshotsData()
+  })
 
   // Realtime subscription for settings (deactivated toggle)
   useRealtime<DashboardSettings>('dashboard_settings', (e) => {
@@ -118,6 +148,30 @@ export default function Index() {
       setMetrics(e.record)
     }
   })
+
+  const handleTakeSnapshot = async () => {
+    setSyncingSnapshot(true)
+    setSnapshotNotice(null)
+    try {
+      const res = await triggerManualSnapshot()
+      if (res && res.success) {
+        setSnapshotNotice(
+          `Foto semanal batida com sucesso! (${res.reference_label || res.week_key})`,
+        )
+        await loadSnapshotsData()
+        setTimeout(() => setSnapshotNotice(null), 6000)
+      } else {
+        setSnapshotNotice('Aviso: ' + (res?.error || 'Não foi possível bater o snapshot agora.'))
+      }
+    } catch (err: any) {
+      console.error('Snapshot trigger error:', err)
+      const msg = err?.data?.error || err?.message || 'Falha ao gerar foto semanal.'
+      setSnapshotNotice('Erro: ' + msg)
+      setTimeout(() => setSnapshotNotice(null), 6000)
+    } finally {
+      setSyncingSnapshot(false)
+    }
+  }
 
   const handleManualSync = async () => {
     setSyncing(true)
@@ -196,32 +250,57 @@ export default function Index() {
           </div>
         </div>
 
-        {/* CONTROLS STRIP (Deactivate / Manual Sync) */}
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-6 pb-3 border-b border-[#d8d8d8]">
-          <div className="flex items-center gap-2 text-[11px] text-[#5a5a5a]">
-            {syncNotice ? (
-              <span className="font-bold text-[#ea3d83] animate-fade-in">{syncNotice}</span>
-            ) : lastSyncDate ? (
-              <span>
-                Planilha sincronizada em <strong>{lastSyncDate}</strong>
-              </span>
-            ) : (
-              <span>Modo estático ativo</span>
-            )}
+        {/* TABS NAVIGATION & CONTROLS STRIP */}
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6 pb-4 border-b border-[#d8d8d8]">
+          {/* Tabs switch */}
+          <div className="flex items-center gap-1 bg-[#e4e4e4] p-1 border border-[#d0d0d0]">
+            <button
+              type="button"
+              onClick={() => setActiveTab('dashboard')}
+              className={`flex items-center gap-2 px-3.5 py-1.5 text-[11px] font-extrabold uppercase tracking-wider transition-all ${
+                activeTab === 'dashboard'
+                  ? 'bg-white text-black shadow-sm'
+                  : 'text-[#6b6b6b] hover:text-black'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span>Painel Geral</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('analytical')}
+              className={`flex items-center gap-2 px-3.5 py-1.5 text-[11px] font-extrabold uppercase tracking-wider transition-all ${
+                activeTab === 'analytical'
+                  ? 'bg-white text-black shadow-sm'
+                  : 'text-[#6b6b6b] hover:text-black'
+              }`}
+            >
+              <LineChartIcon className="w-3.5 h-3.5 text-[#ea3d83]" />
+              <span>Analítico & Histórico</span>
+              {snapshots.length > 0 && (
+                <span className="ml-1 text-[9px] font-black px-1.5 py-0.2 bg-[#ea3d83] text-white">
+                  {snapshots.length}
+                </span>
+              )}
+            </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={syncing}
-              onClick={handleManualSync}
-              className="h-8 rounded-none border-[#d8d8d8] bg-white text-[10.5px] font-bold uppercase tracking-wider text-[#5a5a5a] hover:text-black hover:bg-[#fafafa]"
-            >
-              <RefreshCw className={`w-3 h-3 mr-1.5 ${syncing ? 'animate-spin' : ''}`} />
-              {syncing ? 'Sincronizando...' : 'Atualizar planilha'}
-            </Button>
+          {/* Action buttons */}
+          <div className="flex flex-wrap items-center gap-2 self-end sm:self-auto">
+            {activeTab === 'dashboard' && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={syncing}
+                onClick={handleManualSync}
+                className="h-8 rounded-none border-[#d8d8d8] bg-white text-[10.5px] font-bold uppercase tracking-wider text-[#5a5a5a] hover:text-black hover:bg-[#fafafa]"
+              >
+                <RefreshCw className={`w-3 h-3 mr-1.5 ${syncing ? 'animate-spin' : ''}`} />
+                {syncing ? 'Sincronizando...' : 'Atualizar planilha'}
+              </Button>
+            )}
 
             <Button
               type="button"
@@ -240,9 +319,24 @@ export default function Index() {
           </div>
         </div>
 
-        {/* MAIN BODY: Deactivated View vs Active Dashboard */}
+        {/* Sync status notice */}
+        {syncNotice && (
+          <div className="mb-6 p-3 bg-white border-l-4 border-l-[#ea3d83] border-[#d8d8d8] text-[11.5px] font-bold text-[#ea3d83] animate-fade-in shadow-sm">
+            {syncNotice}
+          </div>
+        )}
+
+        {/* MAIN BODY: Deactivated View vs Active Dashboard / Analytical */}
         {isDeactivated ? (
           <DeactivatedView onReactivateClick={() => setModalOpen(true)} />
+        ) : activeTab === 'analytical' ? (
+          <AnalyticalView
+            snapshots={snapshots}
+            loading={loadingSnapshots}
+            syncingSnapshot={syncingSnapshot}
+            onTakeSnapshot={handleTakeSnapshot}
+            snapshotNotice={snapshotNotice}
+          />
         ) : (
           <div className="animate-fade-in space-y-8">
             {/* KPI Cards (6 cards) */}

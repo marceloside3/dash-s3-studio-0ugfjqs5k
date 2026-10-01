@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-24T12:59:56.118Z",
+  "generatedAt": "2026-10-01T15:18:36.861Z",
   "collections": [
     {
       "name": "users",
@@ -459,6 +459,163 @@
         }
       ],
       "indexes": ["CREATE INDEX idx_pipeline_stage ON pipeline_opportunities (stage)"]
+    },
+    {
+      "name": "weekly_snapshots",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "week_key",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "year",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "week_number",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "reference_label",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "snapshot_date",
+          "type": "date",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "monthly_revenue",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "total_cost",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ebitda_margin",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "net_margin_value",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "net_margin_pct",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "team_hours_allocated",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "team_hours_capacity",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "team_occupation_pct",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "weighted_pipeline",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pipeline_total_value",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "active_contracts_count",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "team_members_count",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "clients_summary",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "team_summary",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pipeline_summary",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "source",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_weekly_snapshots_week_key ON weekly_snapshots (week_key)",
+        "CREATE INDEX idx_weekly_snapshots_date ON weekly_snapshots (snapshot_date DESC)"
+      ]
     }
   ]
 }
