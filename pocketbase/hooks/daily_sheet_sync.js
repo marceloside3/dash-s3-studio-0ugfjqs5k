@@ -286,16 +286,20 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
         }
 
         const normClient = normalizeHeader(clientName)
-        // Check if client is Aerooh / Airó:
+        // Check if client is Aerooh:
+        // Keep the exact name from the sheet ("Aerooh") without renaming to "Airó".
         // When added to the sheet with positive revenue (R$ 11.000,00), it contributed to the total monthly revenue (85.200).
         // Even if the status cell accidentally copied "Pausado" or was not updated, positive revenue client must appear as active!
         const isTargetClient =
           normClient === 'airo' || normClient === 'aerooh' || normClient === 'airoh'
-        if (isTargetClient && rev > 0) {
-          isAtivo = true
-          finalStatus = 'Ativo'
-          if (normClient === 'aerooh') {
-            clientName = 'Airó'
+        if (isTargetClient) {
+          if (normClient === 'aerooh' || normClient === 'airo' || normClient === 'airoh') {
+            // Keep exactly "Aerooh" as in the spreadsheet
+            clientName = 'Aerooh'
+          }
+          if (rev > 0) {
+            isAtivo = true
+            finalStatus = 'Ativo'
           }
         }
 
@@ -911,11 +915,13 @@ routerAdd(
           const normClient = normalizeHeader(clientName)
           const isTargetClient =
             normClient === 'airo' || normClient === 'aerooh' || normClient === 'airoh'
-          if (isTargetClient && rev > 0) {
-            isAtivo = true
-            finalStatus = 'Ativo'
-            if (normClient === 'aerooh') {
-              clientName = 'Airó'
+          if (isTargetClient) {
+            if (normClient === 'aerooh' || normClient === 'airo' || normClient === 'airoh') {
+              clientName = 'Aerooh'
+            }
+            if (rev > 0) {
+              isAtivo = true
+              finalStatus = 'Ativo'
             }
           }
 
