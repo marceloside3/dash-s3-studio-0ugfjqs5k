@@ -82,25 +82,41 @@ export function AnalyticalView({
 
   // Chronological chart data (oldest to newest)
   const chartData = React.useMemo(() => {
-    const list = [...snapshots].reverse()
-    return list.map((s) => ({
-      name: s.reference_label.replace('Semana ', 'Sem ').split(' · ')[0] || s.week_key,
-      fullLabel: s.reference_label,
-      date: new Date(s.snapshot_date).toLocaleDateString('pt-BR', {
+    // Chronological order: oldest to newest
+    const list = [...snapshots].sort(
+      (a, b) => new Date(a.snapshot_date).getTime() - new Date(b.snapshot_date).getTime(),
+    )
+    return list.map((s) => {
+      const d = new Date(s.snapshot_date)
+      const dateFormatted = d.toLocaleDateString('pt-BR', {
         day: '2-digit',
         month: '2-digit',
-      }),
-      revenue: Math.round(s.monthly_revenue),
-      cost: Math.round(s.total_cost),
-      ebitda: Math.round(s.ebitda_margin),
-      netMargin: Math.round(s.net_margin_value),
-      netMarginPct: Number((s.net_margin_pct || 0).toFixed(1)),
-      occupationPct: Number((s.team_occupation_pct || 0).toFixed(1)),
-      hoursAllocated: Math.round(s.team_hours_allocated),
-      hoursCapacity: Math.round(s.team_hours_capacity),
-      activeContracts: s.active_contracts_count,
-      teamMembers: s.team_members_count,
-    }))
+      })
+      const timeFormatted = d.toLocaleTimeString('pt-BR', {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+      const weekPart = s.reference_label.replace('Semana ', 'Sem ').split(' · ')[0] || s.week_key
+      const displayName = `${weekPart} (${dateFormatted})`
+
+      return {
+        id: s.id,
+        name: displayName,
+        fullLabel: `${s.reference_label} (${dateFormatted} ${timeFormatted})`,
+        date: dateFormatted,
+        time: timeFormatted,
+        revenue: Math.round(s.monthly_revenue),
+        cost: Math.round(s.total_cost),
+        ebitda: Math.round(s.ebitda_margin),
+        netMargin: Math.round(s.net_margin_value),
+        netMarginPct: Number((s.net_margin_pct || 0).toFixed(1)),
+        occupationPct: Number((s.team_occupation_pct || 0).toFixed(1)),
+        hoursAllocated: Math.round(s.team_hours_allocated),
+        hoursCapacity: Math.round(s.team_hours_capacity),
+        activeContracts: s.active_contracts_count,
+        teamMembers: s.team_members_count,
+      }
+    })
   }, [snapshots])
 
   const renderGrowthBadge = (
@@ -177,8 +193,8 @@ export function AnalyticalView({
             disabled={syncingSnapshot || loading}
             className="rounded-none bg-[#ea3d83] hover:bg-[#d63375] text-white text-[11px] font-extrabold uppercase tracking-wider px-4 h-9 shadow-sm flex items-center justify-center gap-2"
           >
-            <Camera className={`w-3.5 h-3.5 ${syncingSnapshot ? 'animate-pulse' : ''}`} />
-            {syncingSnapshot ? 'Gerando snapshot...' : 'Bater foto agora'}
+            <Camera className={`w-3.5 h-3.5 ${syncingSnapshot ? 'animate-spin' : ''}`} />
+            {syncingSnapshot ? 'Salvando nova foto...' : 'Bater foto agora'}
           </Button>
         </div>
       </div>
@@ -413,9 +429,8 @@ export function AnalyticalView({
               <div className="bg-[#fafafa] border border-[#e5e5e5] p-3 text-[11px] text-[#5a5a5a] flex items-center gap-2">
                 <Info className="w-4 h-4 text-[#ea3d83] shrink-0" />
                 <span>
-                  Atualmente há <strong>1 semana registrada</strong>. As linhas do gráfico formarão
-                  uma curva de tendência completa conforme novos snapshots forem sendo acumulados
-                  semana a semana.
+                  Atualmente há <strong>1 foto registrada</strong>. As linhas do gráfico formarão
+                  uma curva de tendência completa conforme novas fotografias forem sendo acumuladas.
                 </span>
               </div>
             )}
@@ -589,7 +604,8 @@ export function AnalyticalView({
                 </h3>
               </div>
               <span className="text-[11px] text-[#5a5a5a]">
-                Clique em uma linha para inspecionar os clientes e equipe daquela semana
+                Cada foto é preservada permanentemente · Clique em uma linha para inspecionar os
+                detalhes
               </span>
             </div>
 

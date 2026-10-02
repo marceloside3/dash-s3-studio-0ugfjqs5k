@@ -24,7 +24,7 @@ export interface ManualSnapshotResponse {
 export async function getWeeklySnapshots(): Promise<WeeklySnapshot[]> {
   try {
     return await pb.collection('weekly_snapshots').getFullList<WeeklySnapshot>({
-      sort: '-snapshot_date',
+      sort: '-snapshot_date,-created',
     })
   } catch (err) {
     console.error('Error fetching weekly snapshots:', err)

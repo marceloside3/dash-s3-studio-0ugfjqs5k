@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-02T16:49:09.211Z",
+  "generatedAt": "2026-10-02T20:24:11.456Z",
   "collections": [
     {
       "name": "users",
@@ -613,8 +613,8 @@
         }
       ],
       "indexes": [
-        "CREATE UNIQUE INDEX idx_weekly_snapshots_week_key ON weekly_snapshots (week_key)",
-        "CREATE INDEX idx_weekly_snapshots_date ON weekly_snapshots (snapshot_date DESC)"
+        "CREATE INDEX idx_weekly_snapshots_date ON weekly_snapshots (snapshot_date DESC)",
+        "CREATE INDEX `idx_weekly_snapshots_week_key` ON `weekly_snapshots` (week_key)"
       ]
     }
   ]

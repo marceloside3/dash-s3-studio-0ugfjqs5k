@@ -177,16 +177,10 @@ cronAdd('weekly_dashboard_snapshot', '0 6 * * 1', () => {
       ? metrics.getInt('active_contracts_count') || activeClientsCount
       : activeClientsCount
 
-    // Upsert snapshot (idempotent by week_key)
-    let snapshotRec = null
-    try {
-      snapshotRec = $app.findFirstRecordByData('weekly_snapshots', 'week_key', weekKey)
-    } catch (_) {
-      const col = $app.findCollectionByNameOrId('weekly_snapshots')
-      snapshotRec = new Record(col)
-      snapshotRec.set('week_key', weekKey)
-    }
-
+    // Always create a brand-new distinct snapshot record to preserve full historical evolution
+    const col = $app.findCollectionByNameOrId('weekly_snapshots')
+    const snapshotRec = new Record(col)
+    snapshotRec.set('week_key', weekKey)
     snapshotRec.set('year', isoYear)
     snapshotRec.set('week_number', weekNumber)
     snapshotRec.set('reference_label', referenceLabel)
@@ -209,7 +203,12 @@ cronAdd('weekly_dashboard_snapshot', '0 6 * * 1', () => {
     snapshotRec.set('source', 'scheduled_cron')
 
     $app.save(snapshotRec)
-    console.log('[WeeklySnapshot] Snapshot created/updated successfully for week:', weekKey)
+    console.log(
+      '[WeeklySnapshot] New snapshot created successfully for week:',
+      weekKey,
+      'ID:',
+      snapshotRec.id,
+    )
   } catch (err) {
     console.log('[WeeklySnapshot] Error executing scheduled snapshot:', err)
   }
@@ -387,17 +386,10 @@ routerAdd(
         ? metrics.getInt('active_contracts_count') || activeClientsCount
         : activeClientsCount
 
-      let snapshotRec = null
-      let isNew = false
-      try {
-        snapshotRec = $app.findFirstRecordByData('weekly_snapshots', 'week_key', weekKey)
-      } catch (_) {
-        const col = $app.findCollectionByNameOrId('weekly_snapshots')
-        snapshotRec = new Record(col)
-        snapshotRec.set('week_key', weekKey)
-        isNew = true
-      }
-
+      // Always create a brand-new distinct snapshot record (never overwrite or replace previous ones)
+      const col = $app.findCollectionByNameOrId('weekly_snapshots')
+      const snapshotRec = new Record(col)
+      snapshotRec.set('week_key', weekKey)
       snapshotRec.set('year', isoYear)
       snapshotRec.set('week_number', weekNumber)
       snapshotRec.set('reference_label', referenceLabel)
@@ -420,10 +412,16 @@ routerAdd(
       snapshotRec.set('source', 'manual_trigger')
 
       $app.save(snapshotRec)
+      console.log(
+        '[SnapshotNow] New manual snapshot created successfully:',
+        snapshotRec.id,
+        'for week:',
+        weekKey,
+      )
 
       return e.json(200, {
         success: true,
-        isNew: isNew,
+        isNew: true,
         week_key: weekKey,
         reference_label: referenceLabel,
         snapshot_id: snapshotRec.id,
