@@ -340,7 +340,7 @@ export default function Index() {
         ) : (
           <div className="animate-fade-in space-y-8">
             {/* KPI Cards (6 cards) */}
-            <KpiCardsGrid metrics={metrics} />
+            <KpiCardsGrid metrics={metrics} team={team} />
 
             {/* Charts Grid */}
             <DashboardCharts clients={clients} team={team} />

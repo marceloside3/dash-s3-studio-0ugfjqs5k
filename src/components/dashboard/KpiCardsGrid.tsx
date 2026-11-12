@@ -1,8 +1,9 @@
 import React from 'react'
-import type { DashboardMetrics } from '@/types/dashboard'
+import type { DashboardMetrics, TeamOccupation } from '@/types/dashboard'
 
 interface KpiCardsGridProps {
   metrics: DashboardMetrics | null
+  team?: TeamOccupation[]
 }
 
 const formatCurrency = (val: number | undefined) => {
@@ -10,17 +11,54 @@ const formatCurrency = (val: number | undefined) => {
   return 'R$ ' + Math.round(val).toLocaleString('pt-BR')
 }
 
-export function KpiCardsGrid({ metrics }: KpiCardsGridProps) {
-  const monthlyRevenue = metrics ? metrics.monthly_revenue : 74200
-  const totalCost = metrics ? metrics.total_cost : 40525
-  const ebitdaMargin = metrics ? metrics.ebitda_margin : 33675
-  const netMarginValue = metrics ? metrics.net_margin_value : 21558
+// Compacto: R$ 34,4k / R$ 6,1k
+const formatCompact = (val: number) => {
+  if (!isFinite(val)) return 'R$ 0'
+  if (Math.abs(val) >= 1000) {
+    const k = val / 1000
+    const label = k.toFixed(1).replace('.', ',').replace(',0', '')
+    return 'R$ ' + label + 'k'
+  }
+  return 'R$ ' + Math.round(val).toLocaleString('pt-BR')
+}
+
+// Percentual formatado "49,1" a partir de valores dinâmicos
+const formatPct = (val: number | null) => {
+  if (val === null || isNaN(val)) return null
+  return val.toFixed(1).replace('.', ',')
+}
+
+export function KpiCardsGrid({ metrics, team = [] }: KpiCardsGridProps) {
+  const monthlyRevenue = metrics?.monthly_revenue || 0
+  const totalCost = metrics?.total_cost || 0
+  const ebitdaMargin = metrics?.ebitda_margin || 0
+  const netMarginValue = metrics?.net_margin_value || 0
+
+  // Folha sincronizada: soma dos salários reais do time (vagas em aberto não são custo hoje)
+  const payroll = team.reduce((sum, m) => {
+    const bond = (m.bond_type || '').toLowerCase()
+    if (bond === 'vaga') return sum
+    return sum + (m.salary || 0)
+  }, 0)
+
+  // Fixo = custo operacional total (planilha) - folha. Só exibido se der positivo.
+  const fixedCost = totalCost - payroll
+  const hasCostBreakdown = !!metrics && payroll > 0 && totalCost > 0
+  const costSubtitle = hasCostBreakdown
+    ? fixedCost > 0
+      ? `Folha ${formatCompact(payroll)} + Fixo ${formatCompact(fixedCost)}`
+      : `Folha ${formatCompact(payroll)}`
+    : null
+
+  // Percentuais sempre recalculados dos dados atuais
+  const ebitdaPct = monthlyRevenue > 0 ? (ebitdaMargin / monthlyRevenue) * 100 : null
+  const netPct = monthlyRevenue > 0 ? (netMarginValue / monthlyRevenue) * 100 : null
   const hoursAllocated = metrics ? metrics.team_hours_allocated : 669
   const hoursCapacity = metrics ? metrics.team_hours_capacity : 1312
   const occupationPct = metrics ? metrics.team_occupation_pct : 51.0
-  const weightedPipeline = metrics ? metrics.weighted_pipeline : 50670
-  const pipelineTotal = metrics ? metrics.pipeline_total_value : 104500
-  const activeContracts = metrics?.active_contracts_count || 7
+  const weightedPipeline = metrics?.weighted_pipeline || 0
+  const pipelineTotal = metrics?.pipeline_total_value || 0
+  const activeContracts = metrics?.active_contracts_count || 0
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-[10px] mb-[30px]">
@@ -45,7 +83,7 @@ export function KpiCardsGrid({ metrics }: KpiCardsGridProps) {
         <div className="text-[22px] font-extrabold tracking-[-0.02em] text-[#000000] mb-1">
           {formatCurrency(totalCost)}
         </div>
-        <div className="text-[11px] text-[#5a5a5a] font-medium">Folha R$ 34,4k + Fixo R$ 6,1k</div>
+        <div className="text-[11px] text-[#5a5a5a] font-medium">{costSubtitle || '\u00A0'}</div>
       </div>
 
       {/* Card 3: Margem Operacional / EBITDA (Highlighted) */}
@@ -57,10 +95,7 @@ export function KpiCardsGrid({ metrics }: KpiCardsGridProps) {
           {formatCurrency(ebitdaMargin)}
         </div>
         <div className="text-[11px] text-[#5a5a5a] font-medium">
-          {monthlyRevenue > 0
-            ? ((ebitdaMargin / monthlyRevenue) * 100).toFixed(1).replace('.', ',')
-            : '45,4'}
-          % de margem sobre a receita
+          {ebitdaPct !== null ? formatPct(ebitdaPct) : '—'}% de margem sobre a receita
         </div>
       </div>
 
@@ -73,11 +108,7 @@ export function KpiCardsGrid({ metrics }: KpiCardsGridProps) {
           {formatCurrency(netMarginValue)}
         </div>
         <div className="text-[11px] text-[#5a5a5a] font-medium">
-          ~
-          {monthlyRevenue > 0
-            ? ((netMarginValue / monthlyRevenue) * 100).toFixed(1).replace('.', ',')
-            : '28,3'}
-          % após impostos (16,33%)
+          {netPct !== null ? `~${formatPct(netPct)}% após impostos` : '\u00A0'}
         </div>
       </div>
 
