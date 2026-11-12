@@ -65,13 +65,10 @@ export function DashboardCharts({ clients, team }: DashboardChartsProps) {
     }))
   }, [clients])
 
-  // Process team data for Chart 2 (Horizontal bars)
+  // Process team data for Chart 2 (Horizontal bars) — ALL synced people, no slice/top-N filter
   const teamData = React.useMemo(() => {
     if (!team || team.length === 0) return defaultTeam
-    // Ignore 0 capacity or 0 allocated partner rows from chart
-    const relevant = team.filter((t) => t.capacity_hours > 0 || t.allocated_hours > 0)
-    if (relevant.length === 0) return defaultTeam
-    return relevant.map((t) => {
+    return team.map((t) => {
       let displayName = t.member
       if (t.member.includes('CONTRATAÇÃO')) {
         displayName = 'CS (Contratação)'
@@ -84,6 +81,17 @@ export function DashboardCharts({ clients, team }: DashboardChartsProps) {
       }
     })
   }, [team])
+
+  // Axis sizing so EVERY name renders fully visible (never hidden/truncated):
+  // width reserved for labels scales with the longest name present in the data
+  const yAxisWidth = React.useMemo(() => {
+    const longest = teamData.reduce((max, t) => Math.max(max, (t.member || '').length), 0)
+    // ~6.4px per char at fontSize 11 semibold + padding
+    return Math.min(Math.max(Math.ceil(longest * 6.4) + 26, 120), 260)
+  }, [teamData])
+
+  // Height grows with the team so tick labels never collide (recharts would omit them)
+  const teamChartHeight = Math.max(320, teamData.length * 30 + 50)
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-8">
@@ -178,12 +186,12 @@ export function DashboardCharts({ clients, team }: DashboardChartsProps) {
           </p>
         </div>
 
-        <div className="relative h-[290px] w-full">
+        <div className="relative w-full" style={{ height: teamChartHeight }}>
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
               layout="vertical"
               data={teamData}
-              margin={{ top: 10, right: 20, left: 20, bottom: 0 }}
+              margin={{ top: 10, right: 20, left: 0, bottom: 0 }}
             >
               <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e5e5e5" />
               <XAxis
@@ -199,7 +207,8 @@ export function DashboardCharts({ clients, team }: DashboardChartsProps) {
                 tick={{ fontSize: 11, fill: '#222222', fontWeight: 600 }}
                 axisLine={{ stroke: '#d8d8d8' }}
                 tickLine={false}
-                width={130}
+                interval={0}
+                width={yAxisWidth}
               />
               <Tooltip
                 formatter={(val: number | undefined) => (val !== undefined ? `${val}h` : '')}

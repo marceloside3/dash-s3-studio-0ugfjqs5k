@@ -49,7 +49,7 @@ export function TeamTable({ team }: TeamTableProps) {
         <table className="w-full border-collapse text-[12px] text-left">
           <thead>
             <tr>
-              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] min-w-[160px]">
+              <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] min-w-[180px]">
                 Colaborador
               </th>
               <th className="bg-[#f7f7f7] text-[#8a8a8a] font-extrabold text-[10px] uppercase tracking-[0.08em] p-[12px_14px] border-b border-[#d8d8d8] min-w-[200px]">
@@ -98,7 +98,10 @@ export function TeamTable({ team }: TeamTableProps) {
                   key={t.id || t.member}
                   className="hover:bg-[#fafafa] transition-colors duration-100"
                 >
-                  <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle font-bold text-black">
+                  <td
+                    className="p-[12px_14px] border-b border-[#eeeeee] align-middle font-bold text-black whitespace-nowrap"
+                    title={t.member}
+                  >
                     {t.member}
                   </td>
                   <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-[11px] text-[#5a5a5a]">
