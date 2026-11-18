@@ -17,7 +17,15 @@ import { PipelineTable } from '@/components/dashboard/PipelineTable'
 import { DeactivationModal } from '@/components/dashboard/DeactivationModal'
 import { DeactivatedView } from '@/components/dashboard/DeactivatedView'
 import { Button } from '@/components/ui/button'
-import { LogOut, Power, RefreshCw, BarChart3, LineChart as LineChartIcon } from 'lucide-react'
+import {
+  LogOut,
+  Power,
+  RefreshCw,
+  BarChart3,
+  LineChart as LineChartIcon,
+  Users,
+} from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { AnalyticalView } from '@/components/dashboard/AnalyticalView'
 import { getWeeklySnapshots, triggerManualSnapshot } from '@/services/snapshots'
 import type { WeeklySnapshot } from '@/types/dashboard'
@@ -284,6 +292,14 @@ export default function Index() {
                 </span>
               )}
             </button>
+
+            <Link
+              to="/alocacao-do-time"
+              className="flex items-center gap-2 px-3.5 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#6b6b6b] hover:text-black transition-all"
+            >
+              <Users className="w-3.5 h-3.5 text-[#ea3d83]" />
+              <span>Alocação do Time</span>
+            </Link>
           </div>
 
           {/* Action buttons */}
