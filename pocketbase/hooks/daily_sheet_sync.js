@@ -195,20 +195,28 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
           throw new Error('Aba "alocação time" vazia ou sem dados suficientes')
         }
 
+        // O cabeçalho pode ter "Colaborador" em qualquer coluna inicial — nesta
+        // aba existe um ID numérico na coluna A e o NOME fica na coluna B.
+        // Abaixo do bloco de HORAS existe um segundo bloco de CUSTO (R$) que
+        // NUNCA deve ser lido como horas.
         let headerRowIdx = -1
+        let memberCol = 0
         for (let r = 0; r < Math.min(rows.length, 10); r++) {
-          const norm0 = normalizeHeader(rows[r][0])
-          if (
-            ['colaborador', 'pessoa', 'membro', 'equipe', 'alocacao', 'colaboradores'].indexOf(
-              norm0,
-            ) !== -1
-          ) {
-            headerRowIdx = r
-            break
+          for (let c = 0; c < Math.min(rows[r].length, 4); c++) {
+            const normC = normalizeHeader(rows[r][c])
+            if (
+              ['colaborador', 'pessoa', 'membro', 'equipe', 'colaboradores'].indexOf(normC) !== -1
+            ) {
+              headerRowIdx = r
+              memberCol = c
+              break
+            }
           }
+          if (headerRowIdx !== -1) break
         }
         if (headerRowIdx === -1) {
           headerRowIdx = 0
+          memberCol = 0
           console.log(
             '[AllocSync] Rótulo de pessoas não encontrado; assumindo primeira linha:',
             JSON.stringify(rows[0]),
@@ -217,13 +225,14 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
 
         const headerRow = rows[headerRowIdx]
         console.log(
-          '[AllocSync] Linha de cabeçalho (' + headerRowIdx + '):',
+          '[AllocSync] Linha de cabeçalho (' + headerRowIdx + ', colMembro=' + memberCol + '):',
           JSON.stringify(headerRow),
         )
 
-        // Colunas de cliente DINÂMICAS (podem estar em D–J, O, P, Z…)
+        // Colunas de cliente DINÂMICAS (podem estar em D–J, O, P, Z…), sempre
+        // DEPOIS da coluna do nome da pessoa
         const clientCols = []
-        for (let c = 1; c < headerRow.length; c++) {
+        for (let c = memberCol + 1; c < headerRow.length; c++) {
           const header = (headerRow[c] || '').trim()
           if (!isNonClientHeader(header) && !isInternalGhost(header)) {
             clientCols.push({ col: c, name: header })
@@ -240,17 +249,30 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
         const pairs = []
         for (let r = headerRowIdx + 1; r < rows.length; r++) {
           const line = rows[r]
-          const firstCol = (line[0] || '').trim()
-          if (!isMemberRow(firstCol)) continue
-          const member = firstCol
+          const memberRaw = (line[memberCol] || '').trim()
+          const memberNorm = normalizeHeader(memberRaw)
+          // Fim do bloco de HORAS: linha de total ou início do bloco de CUSTO
+          if (
+            memberNorm.indexOf('total') !== -1 ||
+            memberNorm.indexOf('custo') !== -1 ||
+            memberNorm === 'colaborador'
+          ) {
+            break
+          }
+          // Nome da pessoa nunca é numérico (a aba tem ID numérico na coluna A)
+          if (!memberRaw || /^\d+([.,]\d+)?$/.test(memberRaw)) continue
           for (let i = 0; i < clientCols.length; i++) {
             const cc = clientCols[i]
             const raw = line[cc.col]
             if (raw === undefined || raw === null || String(raw).trim() === '') continue
+            // Célula em R$ pertence ao bloco de custo — nunca é hora
+            if (String(raw).indexOf('R$') !== -1) continue
             const hours = parseNum(raw)
             if (hours === 0) continue
+            // Plausibilidade: ninguém aloca mais que ~2,5x a maior capacidade (160h)
+            if (hours > 400) continue
             if (isInternalGhost(cc.name)) continue
-            pairs.push({ member: member, client: cc.name, hours: hours })
+            pairs.push({ member: memberRaw, client: cc.name, hours: hours })
           }
         }
         console.log('[AllocSync] Pares a gravar:', pairs.length)
@@ -1105,20 +1127,28 @@ routerAdd(
             throw new Error('Aba "alocação time" vazia ou sem dados suficientes')
           }
 
+          // O cabeçalho pode ter "Colaborador" em qualquer coluna inicial —
+          // nesta aba existe um ID numérico na coluna A e o NOME fica na B.
+          // Abaixo do bloco de HORAS existe um segundo bloco de CUSTO (R$)
+          // que NUNCA deve ser lido como horas.
           let headerRowIdx = -1
+          let memberCol = 0
           for (let r = 0; r < Math.min(rows.length, 10); r++) {
-            const norm0 = normalizeHeader(rows[r][0])
-            if (
-              ['colaborador', 'pessoa', 'membro', 'equipe', 'alocacao', 'colaboradores'].indexOf(
-                norm0,
-              ) !== -1
-            ) {
-              headerRowIdx = r
-              break
+            for (let c = 0; c < Math.min(rows[r].length, 4); c++) {
+              const normC = normalizeHeader(rows[r][c])
+              if (
+                ['colaborador', 'pessoa', 'membro', 'equipe', 'colaboradores'].indexOf(normC) !== -1
+              ) {
+                headerRowIdx = r
+                memberCol = c
+                break
+              }
             }
+            if (headerRowIdx !== -1) break
           }
           if (headerRowIdx === -1) {
             headerRowIdx = 0
+            memberCol = 0
             console.log(
               '[AllocSync] Rótulo de pessoas não encontrado; assumindo primeira linha:',
               JSON.stringify(rows[0]),
@@ -1127,12 +1157,14 @@ routerAdd(
 
           const headerRow = rows[headerRowIdx]
           console.log(
-            '[AllocSync] Linha de cabeçalho (' + headerRowIdx + '):',
+            '[AllocSync] Linha de cabeçalho (' + headerRowIdx + ', colMembro=' + memberCol + '):',
             JSON.stringify(headerRow),
           )
 
+          // Colunas de cliente DINÂMICAS (podem estar em D–J, O, P, Z…),
+          // sempre DEPOIS da coluna do nome da pessoa
           const clientCols = []
-          for (let c = 1; c < headerRow.length; c++) {
+          for (let c = memberCol + 1; c < headerRow.length; c++) {
             const header = (headerRow[c] || '').trim()
             if (!isNonClientHeader(header) && !isInternalGhost(header)) {
               clientCols.push({ col: c, name: header })
@@ -1149,17 +1181,30 @@ routerAdd(
           const pairs = []
           for (let r = headerRowIdx + 1; r < rows.length; r++) {
             const line = rows[r]
-            const firstCol = (line[0] || '').trim()
-            if (!isMemberRow(firstCol)) continue
-            const member = firstCol
+            const memberRaw = (line[memberCol] || '').trim()
+            const memberNorm = normalizeHeader(memberRaw)
+            // Fim do bloco de HORAS: linha de total ou início do bloco de CUSTO
+            if (
+              memberNorm.indexOf('total') !== -1 ||
+              memberNorm.indexOf('custo') !== -1 ||
+              memberNorm === 'colaborador'
+            ) {
+              break
+            }
+            // Nome da pessoa nunca é numérico (a aba tem ID na coluna A)
+            if (!memberRaw || /^\d+([.,]\d+)?$/.test(memberRaw)) continue
             for (let i = 0; i < clientCols.length; i++) {
               const cc = clientCols[i]
               const raw = line[cc.col]
               if (raw === undefined || raw === null || String(raw).trim() === '') continue
+              // Célula em R$ pertence ao bloco de custo — nunca é hora
+              if (String(raw).indexOf('R$') !== -1) continue
               const hours = parseNum(raw)
               if (hours === 0) continue
+              // Plausibilidade: ninguém aloca mais que ~2,5x a maior capacidade
+              if (hours > 400) continue
               if (isInternalGhost(cc.name)) continue
-              pairs.push({ member: member, client: cc.name, hours: hours })
+              pairs.push({ member: memberRaw, client: cc.name, hours: hours })
             }
           }
           console.log('[AllocSync] Pares a gravar:', pairs.length)
@@ -1986,20 +2031,28 @@ onBootstrap((e) => {
         throw new Error('Aba "alocação time" vazia ou sem dados suficientes')
       }
 
+      // O cabeçalho pode ter "Colaborador" em qualquer coluna inicial — nesta
+      // aba existe um ID numérico na coluna A e o NOME fica na coluna B.
+      // Abaixo do bloco de HORAS existe um segundo bloco de CUSTO (R$) que
+      // NUNCA deve ser lido como horas.
       let headerRowIdx = -1
+      let memberCol = 0
       for (let r = 0; r < Math.min(rows.length, 10); r++) {
-        const norm0 = normalizeHeader(rows[r][0])
-        if (
-          ['colaborador', 'pessoa', 'membro', 'equipe', 'alocacao', 'colaboradores'].indexOf(
-            norm0,
-          ) !== -1
-        ) {
-          headerRowIdx = r
-          break
+        for (let c = 0; c < Math.min(rows[r].length, 4); c++) {
+          const normC = normalizeHeader(rows[r][c])
+          if (
+            ['colaborador', 'pessoa', 'membro', 'equipe', 'colaboradores'].indexOf(normC) !== -1
+          ) {
+            headerRowIdx = r
+            memberCol = c
+            break
+          }
         }
+        if (headerRowIdx !== -1) break
       }
       if (headerRowIdx === -1) {
         headerRowIdx = 0
+        memberCol = 0
         console.log(
           '[AllocSync] Rótulo de pessoas não encontrado; assumindo primeira linha:',
           JSON.stringify(rows[0]),
@@ -2008,12 +2061,14 @@ onBootstrap((e) => {
 
       const headerRow = rows[headerRowIdx]
       console.log(
-        '[AllocSync] Linha de cabeçalho (' + headerRowIdx + '):',
+        '[AllocSync] Linha de cabeçalho (' + headerRowIdx + ', colMembro=' + memberCol + '):',
         JSON.stringify(headerRow),
       )
 
+      // Colunas de cliente DINÂMICAS (podem estar em D–J, O, P, Z…), sempre
+      // DEPOIS da coluna do nome da pessoa
       const clientCols = []
-      for (let c = 1; c < headerRow.length; c++) {
+      for (let c = memberCol + 1; c < headerRow.length; c++) {
         const header = (headerRow[c] || '').trim()
         if (!isNonClientHeader(header) && !isInternalGhost(header)) {
           clientCols.push({ col: c, name: header })
@@ -2030,17 +2085,30 @@ onBootstrap((e) => {
       const pairs = []
       for (let r = headerRowIdx + 1; r < rows.length; r++) {
         const line = rows[r]
-        const firstCol = (line[0] || '').trim()
-        if (!isMemberRow(firstCol)) continue
-        const member = firstCol
+        const memberRaw = (line[memberCol] || '').trim()
+        const memberNorm = normalizeHeader(memberRaw)
+        // Fim do bloco de HORAS: linha de total ou início do bloco de CUSTO
+        if (
+          memberNorm.indexOf('total') !== -1 ||
+          memberNorm.indexOf('custo') !== -1 ||
+          memberNorm === 'colaborador'
+        ) {
+          break
+        }
+        // Nome da pessoa nunca é numérico (a aba tem ID numérico na coluna A)
+        if (!memberRaw || /^\d+([.,]\d+)?$/.test(memberRaw)) continue
         for (let i = 0; i < clientCols.length; i++) {
           const cc = clientCols[i]
           const raw = line[cc.col]
           if (raw === undefined || raw === null || String(raw).trim() === '') continue
+          // Célula em R$ pertence ao bloco de custo — nunca é hora
+          if (String(raw).indexOf('R$') !== -1) continue
           const hours = parseNum(raw)
           if (hours === 0) continue
+          // Plausibilidade: ninguém aloca mais que ~2,5x a maior capacidade (160h)
+          if (hours > 400) continue
           if (isInternalGhost(cc.name)) continue
-          pairs.push({ member: member, client: cc.name, hours: hours })
+          pairs.push({ member: memberRaw, client: cc.name, hours: hours })
         }
       }
       console.log('[AllocSync] Pares a gravar:', pairs.length)

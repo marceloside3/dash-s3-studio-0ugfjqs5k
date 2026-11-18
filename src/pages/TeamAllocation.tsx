@@ -48,11 +48,34 @@ interface MatrixData {
   maxCell: number
 }
 
-const buildMatrix = (team: TeamOccupation[], allocations: TeamAllocationRecord[]): MatrixData => {
+const buildMatrix = (team: TeamOccupation[], rawAllocations: TeamAllocationRecord[]): MatrixData => {
+  // Defesa: registro com "nome" puramente numérico é lixo de sync antigo
+  // (a aba tem ID numérico na coluna A) — nunca vira linha da matriz.
+  const allocations = rawAllocations.filter(
+    (a) => !!a.member && !/^\d+([.,]\d+)?$/.test(String(a.member).trim()),
+  )
   // Ordem dos clientes conforme a planilha (client_order)
+  // Casamento de pessoas por nome normalizado (sem acento/caixa): a aba de
+  // alocação pode escrever "Natalia Botelho" sem acento enquanto a aba
+  // principal traz "Natália Botelho" — é a mesma pessoa.
+  const normName = (s: string): string =>
+    s
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .trim()
   const clientSet = new Map<string, number>()
   const capacityByMember = new Map<string, TeamOccupation>()
+  const allocKeyToCanonical = new Map<string, string>()
   for (const t of team) capacityByMember.set(t.member, t)
+  for (const a of allocations) {
+    const key = normName(a.member)
+    if (!allocKeyToCanonical.has(key) && capacityByNormName.has(key)) {
+      allocKeyToCanonical.set(key, capacityByNormName.get(key)!.member)
+    } else if (!allocKeyToCanonical.has(key)) {
+      allocKeyToCanonical.set(key, a.member)
+    }
+  }
 
   const rows: MatrixData['rows'] = []
   const columnTotals: Record<string, number> = {}
