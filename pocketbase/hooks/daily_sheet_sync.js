@@ -1,45 +1,329 @@
-// Hourly cron sync (every hour at minute 0)
+// Sincronização da matriz de alocação pessoa × cliente (aba "alocação time"
+// do Google Sheets -> coleção team_allocation) + sync principal do painel.
 //
-// NOTE: each pb_hooks handler runs in its OWN isolated JSVM context, so the
-// allocation module MUST be required INSIDE the handler (require()` with a
-// shared registry is the only supported cross-handler sharing mechanism).
+// RUNTIME CONSTRAINTS comprovadas (logs + erros de deploy deste backend):
+//   1. Cada handler roda em uma VM JSVM isolada — NADA definido no top-level
+//      do arquivo (const, function, let) é visível dentro do callback, nem
+//      mesmo no MESMO arquivo ("allocSyncBlock is not defined" no boot).
+//   2. require(__hooks + '/...') entre arquivos de hook falha ("Invalid module").
+//   3. O gate de deploy é ESTÁTICO: rejeita referência a declaração top-level
+//      dentro de callbacks e exige e.next() LITERAL como primeira declaração
+//      do onBootstrap.
+//
+// SOLUÇÃO: toda a lógica vive INLINE dentro de cada handler (duplicada entre
+// eles — é o único padrão comprovado neste backend; era assim que o sync
+// principal já funcionava na 0.0.19).
+//
+// Handlers registrados neste arquivo:
+//   1. cron 'daily_sheet_sync' — a cada hora no minuto 0 (sync completo)
+//   2. POST /backend/v1/dashboard/sync-now (protegido por auth) — botão
+//      "Atualizar planilha" do painel
+//   3. onBootstrap — popula a matriz logo após o deploy
+
+// ---------------------------------------------------------------------------
+// HANDLER 1: CRON HORÁRIO — sync completo (matriz + KPIs/clientes/equipe/pipeline)
+// ---------------------------------------------------------------------------
+
 cronAdd('daily_sheet_sync', '0 * * * *', () => {
-  const sheetUrl =
-    'https://docs.google.com/spreadsheets/d/1sF4Q2HmFtfhdHPw1qXv0HjcZDouNJTE4/gviz/tq?tqx=out:csv'
-
   try {
-    // Allocation matrix (tab "alocação time") — runs alongside the main sync
+    // ============ MATRIZ DE ALOCAÇÃO (aba "alocação time") ============
     try {
-      const allocationSync = require(__hooks + '/allocation_sync.js')
-      allocationSync.run()
+      const SHEET_ID = '1sF4Q2HmFtfhdHPw1qXv0HjcZDouNJTE4'
+      const ALLOCATION_TAB_NAME = 'alocação time'
+      const allocationFetchUrl = (encodedTab) =>
+        'https://docs.google.com/spreadsheets/d/' +
+        SHEET_ID +
+        '/gviz/tq?tqx=out:csv&sheet=' +
+        encodeURIComponent(encodedTab)
+
+      const parseCSVRows = (text) => {
+        const lines = []
+        let row = []
+        let inQuotes = false
+        let field = ''
+
+        for (let i = 0; i < text.length; i++) {
+          const char = text[i]
+          const nextChar = text[i + 1]
+
+          if (char === '"') {
+            if (inQuotes && nextChar === '"') {
+              field += '"'
+              i++
+            } else {
+              inQuotes = !inQuotes
+            }
+          } else if (char === ',' && !inQuotes) {
+            row.push(field.trim())
+            field = ''
+          } else if ((char === '\r' || char === '\n') && !inQuotes) {
+            if (char === '\r' && nextChar === '\n') i++
+            row.push(field.trim())
+            field = ''
+            if (row.length > 0 && row.some((c) => c !== '')) lines.push(row)
+            row = []
+          } else {
+            field += char
+          }
+        }
+        if (field.length > 0 || row.length > 0) {
+          row.push(field.trim())
+          if (row.some((c) => c !== '')) lines.push(row)
+        }
+        return lines
+      }
+
+      // Parser numérico pt-BR: "82,5" -> 82.5 ; "1.234,56" -> 1234.56
+      const parseNum = (str) => {
+        if (str === null || str === undefined) return 0
+        let s = String(str).trim()
+        if (!s || s === '-' || s === '—' || s === '–' || s === 'N/A' || s === 'null') return 0
+
+        let isNegative = false
+        if (s.startsWith('(') && s.endsWith(')')) {
+          isNegative = true
+          s = s.slice(1, -1).trim()
+        } else if (s.startsWith('-')) {
+          isNegative = true
+          s = s.slice(1).trim()
+        }
+
+        s = s.replace(/R\$/gi, '').replace(/[\s\u00A0%h+]/g, '')
+        if (!s) return 0
+
+        if (s.indexOf(',') !== -1 && s.indexOf('.') !== -1) {
+          s = s.replace(/\./g, '').replace(/,/g, '.')
+        } else if (s.indexOf(',') !== -1) {
+          s = s.replace(/,/g, '.')
+        } else if (s.indexOf('.') !== -1) {
+          const parts = s.split('.')
+          if (parts.length > 1) {
+            const isThousands = parts.slice(1).every((p) => p.length === 3)
+            if (isThousands && parts[0].length >= 1 && parts[0].length <= 3) {
+              s = parts.join('')
+            }
+          }
+        }
+
+        const val = parseFloat(s)
+        if (isNaN(val)) return 0
+        return isNegative ? -val : val
+      }
+
+      const normalizeHeader = (h) => {
+        if (!h) return ''
+        return String(h)
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .trim()
+      }
+
+      // Clientes removidos da operação nunca entram na matriz (ghost filter)
+      const isInternalGhost = (name) => {
+        const lower = normalizeHeader(name)
+        return (
+          lower === 'site3 studio' ||
+          lower === 'side3 studio' ||
+          lower === 'site tres studio' ||
+          lower.indexOf('site tr') === 0
+        )
+      }
+
+      const fetchAllocationCsv = () => {
+        const candidates = [ALLOCATION_TAB_NAME, 'Alocação Time', 'Alocação time', 'ALOCAÇÃO TIME']
+        let lastStatus = 0
+        for (let i = 0; i < candidates.length; i++) {
+          const candidate = candidates[i]
+          try {
+            const res = $http.send({
+              url: allocationFetchUrl(candidate),
+              method: 'GET',
+              headers: {
+                'User-Agent': 'Mozilla/5.0 (compatible; Side3DashboardSync/1.0)',
+                'Cache-Control': 'no-cache, no-store, must-revalidate',
+              },
+              timeout: 25,
+            })
+            lastStatus = res.statusCode
+            if (res.statusCode === 200 && res.raw && String(res.raw).length > 20) {
+              console.log('[AllocSync] Aba correspondente: "' + candidate + '"')
+              return String(res.raw)
+            }
+            console.log('[AllocSync] Aba "' + candidate + '" retornou status ' + res.statusCode)
+          } catch (err) {
+            console.log('[AllocSync] Erro ao buscar aba "' + candidate + '":', err)
+          }
+        }
+        console.log(
+          '[AllocSync] Não foi possível ler a aba de alocação; último status:',
+          lastStatus,
+        )
+        return null
+      }
+
+      const isNonClientHeader = (header) => {
+        const norm = normalizeHeader(header)
+        if (!norm) return true
+        if (norm === 'colaborador' || norm === 'pessoa' || norm === 'membro' || norm === 'equipe')
+          return true
+        if (norm.indexOf('total') === 0) return true
+        if (norm === 'ocupacao' || norm === 'capacidade') return true
+        if (norm === 'funcao' || norm === 'cargo' || norm === 'papel' || norm === 'vinculo')
+          return true
+        return false
+      }
+
+      const isMemberRow = (firstCol) => {
+        if (!firstCol) return false
+        const norm = normalizeHeader(firstCol)
+        if (norm === 'colaborador' || norm === 'pessoa' || norm === 'membro' || norm === 'equipe')
+          return false
+        if (norm.indexOf('total') === 0) return false
+        if (norm.indexOf('alocacao') === 0) return false
+        return true
+      }
+
+      const runAllocationSync = () => {
+        const csv = fetchAllocationCsv()
+        if (!csv) {
+          throw new Error('Não foi possível ler a aba "' + ALLOCATION_TAB_NAME + '" da planilha')
+        }
+
+        const rows = parseCSVRows(csv)
+        if (rows.length < 2) {
+          throw new Error('Aba "alocação time" vazia ou sem dados suficientes')
+        }
+
+        let headerRowIdx = -1
+        for (let r = 0; r < Math.min(rows.length, 10); r++) {
+          const norm0 = normalizeHeader(rows[r][0])
+          if (
+            ['colaborador', 'pessoa', 'membro', 'equipe', 'alocacao', 'colaboradores'].indexOf(
+              norm0,
+            ) !== -1
+          ) {
+            headerRowIdx = r
+            break
+          }
+        }
+        if (headerRowIdx === -1) {
+          headerRowIdx = 0
+          console.log(
+            '[AllocSync] Rótulo de pessoas não encontrado; assumindo primeira linha:',
+            JSON.stringify(rows[0]),
+          )
+        }
+
+        const headerRow = rows[headerRowIdx]
+        console.log(
+          '[AllocSync] Linha de cabeçalho (' + headerRowIdx + '):',
+          JSON.stringify(headerRow),
+        )
+
+        // Colunas de cliente DINÂMICAS (podem estar em D–J, O, P, Z…)
+        const clientCols = []
+        for (let c = 1; c < headerRow.length; c++) {
+          const header = (headerRow[c] || '').trim()
+          if (!isNonClientHeader(header) && !isInternalGhost(header)) {
+            clientCols.push({ col: c, name: header })
+          }
+        }
+        console.log(
+          '[AllocSync] Colunas de cliente (' + clientCols.length + '):',
+          JSON.stringify(clientCols.map((x) => x.name)),
+        )
+        if (clientCols.length === 0) {
+          throw new Error('Nenhuma coluna de cliente encontrada na aba "alocação time"')
+        }
+
+        const pairs = []
+        for (let r = headerRowIdx + 1; r < rows.length; r++) {
+          const line = rows[r]
+          const firstCol = (line[0] || '').trim()
+          if (!isMemberRow(firstCol)) continue
+          const member = firstCol
+          for (let i = 0; i < clientCols.length; i++) {
+            const cc = clientCols[i]
+            const raw = line[cc.col]
+            if (raw === undefined || raw === null || String(raw).trim() === '') continue
+            const hours = parseNum(raw)
+            if (hours === 0) continue
+            if (isInternalGhost(cc.name)) continue
+            pairs.push({ member: member, client: cc.name, hours: hours })
+          }
+        }
+        console.log('[AllocSync] Pares a gravar:', pairs.length)
+
+        // Upsert por member+client (índice único idx_alloc_member_client
+        // impede duplicação entre sincronizações)
+        const col = $app.findCollectionByNameOrId('team_allocation')
+        const clientOrderByName = {}
+        for (let i = 0; i < clientCols.length; i++) {
+          clientOrderByName[normalizeHeader(clientCols[i].name)] = i + 1
+        }
+
+        const keptIds = []
+        for (let i = 0; i < pairs.length; i++) {
+          const p = pairs[i]
+          let rec = null
+          try {
+            const matched = $app.findRecordsByFilter(
+              'team_allocation',
+              'member = {:m} && client = {:c}',
+              '',
+              1,
+              0,
+              { m: p.member, c: p.client },
+            )
+            if (matched && matched.length > 0) rec = matched[0]
+          } catch (_) {
+            rec = null
+          }
+          if (!rec) {
+            rec = new Record(col)
+            rec.set('member', p.member)
+            rec.set('client', p.client)
+          }
+          rec.set('hours', p.hours)
+          rec.set('order_index', i + 1)
+          rec.set('client_order', clientOrderByName[normalizeHeader(p.client)] || 999)
+          $app.save(rec)
+          keptIds.push(rec.id)
+        }
+
+        // ESPELHAMENTO: apaga todo registro ausente da planilha (ghost filter)
+        const existing = $app.findRecordsByFilter('team_allocation', '', '', 500, 0)
+        let deleted = 0
+        for (let i = 0; i < existing.length; i++) {
+          const er = existing[i]
+          if (keptIds.indexOf(er.id) === -1) {
+            $app.delete(er)
+            deleted++
+          }
+        }
+        console.log(
+          '[AllocSync] Matriz espelhada:',
+          keptIds.length,
+          'registros mantidos,',
+          deleted,
+          'órfãos apagados',
+        )
+
+        return keptIds.length
+      }
+
+      const allocCount = runAllocationSync()
+      console.log('[HourlySync] Matriz de alocação sincronizada:', allocCount, 'registros')
     } catch (allocErr) {
-      // Log only: the main sync must not fail because of the matrix
-      console.log('[HourlySync] Allocation matrix sync error:', allocErr)
+      console.log('[HourlySync] Erro no sync da matriz de alocação:', allocErr)
     }
 
-    const res = $http.send({
-      url: sheetUrl,
-      method: 'GET',
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; Side3DashboardSync/1.0)',
-        'Cache-Control': 'no-cache, no-store, must-revalidate',
-      },
-      timeout: 25,
-    })
+    // ============ SYNC PRINCIPAL (KPIs, clientes, equipe, pipeline) ============
+    const MAIN_SHEET_URL =
+      'https://docs.google.com/spreadsheets/d/1sF4Q2HmFtfhdHPw1qXv0HjcZDouNJTE4/gviz/tq?tqx=out:csv'
 
-    if (res.statusCode !== 200) {
-      console.log('[HourlySync] Failed to fetch sheet, status:', res.statusCode)
-      return
-    }
-
-    const raw = res.raw || ''
-    if (!raw || raw.length < 50) {
-      console.log('[HourlySync] Sheet response empty or too small')
-      return
-    }
-
-    // Inline CSV parser handling quotes, linebreaks and escaped quotes
-    const parseCSVRows = (text) => {
+    const parseCSVRows2 = (text) => {
       const lines = []
       let row = []
       let inQuotes = false
@@ -63,9 +347,7 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
           if (char === '\r' && nextChar === '\n') i++
           row.push(field.trim())
           field = ''
-          if (row.length > 0 && row.some((c) => c !== '')) {
-            lines.push(row)
-          }
+          if (row.length > 0 && row.some((c) => c !== '')) lines.push(row)
           row = []
         } else {
           field += char
@@ -78,13 +360,11 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
       return lines
     }
 
-    // Robust Brazilian PT-BR number parser
-    const parseNum = (str) => {
+    const parseNum2 = (str) => {
       if (str === null || str === undefined) return 0
       let s = String(str).trim()
       if (!s || s === '-' || s === '—' || s === '–' || s === 'N/A' || s === 'null') return 0
 
-      // Handle accounting parentheses negative e.g. "(1.500,00)" -> "-1500.00"
       let isNegative = false
       if (s.startsWith('(') && s.endsWith(')')) {
         isNegative = true
@@ -94,33 +374,16 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
         s = s.slice(1).trim()
       }
 
-      // Remove currency prefix R$, units like h, %, +, non-breaking spaces, spaces
       s = s.replace(/R\$/gi, '').replace(/[\s\u00A0%h+]/g, '')
       if (!s) return 0
 
-      // Cases:
-      // 1. "74.200" or "104.500" -> thousand dot, NO comma!
-      // In PT-BR, R$ 74.200 is 74,200.00. If we do parseFloat("74.200") JS treats as 74.2!
-      // If there's a comma:
-      //   "74.200,00" -> dot is thousand, comma is decimal -> clean = "74200.00"
-      //   "52,0" -> comma is decimal -> clean = "52.0"
-      // If there's NO comma, but there is a dot:
-      //   Check how many digits after the last dot.
-      //   If exactly 3 digits after dot (e.g. 74.200 or 1.312 or 40.525), it's a Brazilian thousand separator!
-      //   Unless it's like 111.7 (1 digit after dot) -> that was a decimal dot.
       if (s.indexOf(',') !== -1 && s.indexOf('.') !== -1) {
-        // Both exist: dots are thousand separators, comma is decimal
         s = s.replace(/\./g, '').replace(/,/g, '.')
       } else if (s.indexOf(',') !== -1) {
-        // Only comma exists: comma is decimal
         s = s.replace(/,/g, '.')
       } else if (s.indexOf('.') !== -1) {
-        // Only dot exists: could be PT-BR thousand separator (e.g. "74.200", "1.312", "104.500")
-        // or a decimal like "111.7"
         const parts = s.split('.')
         if (parts.length > 1) {
-          const lastPart = parts[parts.length - 1]
-          // If all subsequent parts have exactly 3 digits (e.g. 1.000.000 or 74.200), it's thousands!
           const isThousands = parts.slice(1).every((p) => p.length === 3)
           if (isThousands && parts[0].length >= 1 && parts[0].length <= 3) {
             s = parts.join('')
@@ -133,7 +396,7 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
       return isNegative ? -val : val
     }
 
-    const normalizeHeader = (h) => {
+    const normalizeHeader2 = (h) => {
       if (!h) return ''
       return String(h)
         .toLowerCase()
@@ -142,22 +405,39 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
         .trim()
     }
 
-    const isInternalGhost = (name) => {
-      const lower = String(name || '')
-        .toLowerCase()
-        .trim()
+    const isInternalGhost2 = (name) => {
+      const lower = normalizeHeader2(name)
       return (
         lower === 'site3 studio' ||
         lower === 'side3 studio' ||
-        lower === 'site três studio' ||
-        lower === 'site tres studio'
+        lower === 'site tres studio' ||
+        lower.indexOf('site tr') === 0
       )
     }
 
-    const rows = parseCSVRows(raw)
-    console.log('[HourlySync] Total rows parsed:', rows.length)
+    const res = $http.send({
+      url: MAIN_SHEET_URL,
+      method: 'GET',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; Side3DashboardSync/1.0)',
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+      },
+      timeout: 25,
+    })
 
-    let currentSection = 0 // 0=kpi, 1=clients, 2=team, 3=pipeline
+    if (res.statusCode !== 200) {
+      throw new Error('Falha ao acessar planilha Google Sheets (' + res.statusCode + ')')
+    }
+
+    const raw = res.raw || ''
+    if (!raw || raw.length < 50) {
+      throw new Error('Planilha retornou dados vazios')
+    }
+
+    const rows = parseCSVRows2(raw)
+    console.log('[HourlySync] Total de linhas lidas:', rows.length)
+
+    let currentSection = 0 // 0=kpi, 1=clientes, 2=equipe, 3=pipeline
     let clientOrder = 1
     let teamOrder = 1
     let pipeOrder = 1
@@ -195,16 +475,14 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
         continue
       }
 
-      // SECTION 0: KPI BANNER
+      // SEÇÃO 0: BANNER DE KPIs
       if (currentSection === 0) {
         const lineText = line.join(' ')
         if (lineText.indexOf('R$') !== -1 || lineText.indexOf('%') !== -1) {
-          // Collect labels from current or prior rows to match banner cells
           for (let c = 0; c < line.length; c++) {
             const v = (line[c] || '').trim()
             if (!v || v === 'R$' || v === '%') continue
 
-            // Look at labels above (r-1, r-2) across nearby columns (c, c-1, c+1)
             let labelFound = ''
             for (let rowBack = 1; rowBack <= 2; rowBack++) {
               if (r - rowBack >= 0) {
@@ -212,7 +490,7 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
                 for (let colOffset = 0; colOffset <= 1; colOffset++) {
                   const targetCol = c - colOffset
                   if (targetCol >= 0 && checkRow[targetCol]) {
-                    const candidate = normalizeHeader(checkRow[targetCol])
+                    const candidate = normalizeHeader2(checkRow[targetCol])
                     if (candidate.length > 2) {
                       labelFound = candidate
                       break
@@ -223,7 +501,7 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
               }
             }
 
-            const valNum = parseNum(v)
+            const valNum = parseNum2(v)
             if (labelFound.indexOf('faturamento') !== -1) {
               if (valNum > 0) monthlyRevenue = valNum
             } else if (labelFound.indexOf('custo') !== -1) {
@@ -250,7 +528,8 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
         }
         continue
       }
-      // SECTION 1: CLIENTES
+
+      // SEÇÃO 1: CLIENTES
       if (currentSection === 1) {
         if (sectionHeaders.length === 0) {
           if (firstCol.toLowerCase() === 'cliente') {
@@ -267,17 +546,17 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
 
         let clientName = firstCol
         const scope = line[1] || ''
-        const rev = parseNum(line[2])
-        const hours = parseNum(line[3])
-        const allocCost = parseNum(line[4])
-        const marginR = parseNum(line[5])
-        const marginP = parseNum(line[6])
+        const rev = parseNum2(line[2])
+        const hours = parseNum2(line[3])
+        const allocCost = parseNum2(line[4])
+        const marginR = parseNum2(line[5])
+        const marginP = parseNum2(line[6])
         let rawStatus = (line[7] || '').trim()
 
         let isAtivo = false
         let finalStatus = 'Ativo'
 
-        const normStatus = normalizeHeader(rawStatus)
+        const normStatus = normalizeHeader2(rawStatus)
         if (normStatus === 'ativo' || normStatus === 'active') {
           isAtivo = true
           finalStatus = 'Ativo'
@@ -298,32 +577,25 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
           }
         }
 
-        const normClient = normalizeHeader(clientName)
-        // Check if client is Aerooh:
-        // Keep the exact name from the sheet ("Aerooh") without renaming to "Airó".
-        // When added to the sheet with positive revenue (R$ 11.000,00), it contributed to the total monthly revenue (85.200).
-        // Even if the status cell accidentally copied "Pausado" or was not updated, positive revenue client must appear as active!
+        const normClient = normalizeHeader2(clientName)
+        // Mantém o nome exato da planilha ("Aerooh"), sem renomear.
         const isTargetClient =
           normClient === 'airo' || normClient === 'aerooh' || normClient === 'airoh'
         if (isTargetClient) {
-          if (normClient === 'aerooh' || normClient === 'airo' || normClient === 'airoh') {
-            // Keep exactly "Aerooh" as in the spreadsheet
-            clientName = 'Aerooh'
-          }
+          clientName = 'Aerooh'
           if (rev > 0) {
             isAtivo = true
             finalStatus = 'Ativo'
           }
         }
 
-        // Also support any newly added client with positive revenue where status was left empty or set to active
         if (normStatus === '' && rev > 0) {
           isAtivo = true
           finalStatus = 'Ativo'
         }
 
-        // Internal ghost rows are always excluded
-        if (!isAtivo || isInternalGhost(clientName)) {
+        // Linhas fantasma internas sempre excluídas
+        if (!isAtivo || isInternalGhost2(clientName)) {
           continue
         }
         const extraFields = {}
@@ -339,7 +611,6 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
         try {
           rec = $app.findFirstRecordByData('clients_revenue', 'client', clientName)
         } catch (_) {
-          // Fallback search case-insensitive / trimmed
           try {
             const normName = clientName.toLowerCase().trim()
             const matched = $app.findRecordsByFilter(
@@ -376,7 +647,8 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
         importedClientIds.push(rec.id)
         continue
       }
-      // SECTION 2: EQUIPE
+
+      // SEÇÃO 2: EQUIPE
       if (currentSection === 2) {
         if (sectionHeaders.length === 0) {
           if (firstCol.toLowerCase() === 'colaborador') {
@@ -389,11 +661,11 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
 
         const memberName = firstCol
         const role = line[1] || ''
-        const salary = parseNum(line[2])
-        const capHours = parseNum(line[3])
-        const hourlyCost = parseNum(line[4])
-        const allocHours = parseNum(line[5])
-        const occPct = parseNum(line[6])
+        const salary = parseNum2(line[2])
+        const capHours = parseNum2(line[3])
+        const hourlyCost = parseNum2(line[4])
+        const allocHours = parseNum2(line[5])
+        const occPct = parseNum2(line[6])
         let status = (line[7] || '').trim()
         if (!status) {
           status = occPct > 100 ? 'Sobrecarga' : 'Disponível'
@@ -440,7 +712,7 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
         continue
       }
 
-      // SECTION 3: PIPELINE
+      // SEÇÃO 3: PIPELINE
       if (currentSection === 3) {
         if (sectionHeaders.length === 0) {
           if (firstCol.toLowerCase() === 'oportunidade') {
@@ -453,9 +725,9 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
 
         const oppName = firstCol
         const stage = line[1] || ''
-        const prevValue = parseNum(line[2])
-        const prob = parseNum(line[3])
-        const pondValue = parseNum(line[4])
+        const prevValue = parseNum2(line[2])
+        const prob = parseNum2(line[3])
+        const pondValue = parseNum2(line[4])
         const forecastDate = (line[5] || '').trim()
         const estHours = (line[6] || '').trim()
 
@@ -492,61 +764,55 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
       }
     }
 
-    // Mirroring: remove any records from clients_revenue that were not imported (orphaned/removed from sheet)
-    if (importedClientIds.length > 0) {
-      try {
-        const existingClients = $app.findRecordsByFilter('clients_revenue', '', '', 500, 0)
-        for (let i = 0; i < existingClients.length; i++) {
-          const ec = existingClients[i]
-          if (importedClientIds.indexOf(ec.id) === -1 || isInternalGhost(ec.getString('client'))) {
-            $app.delete(ec)
-          }
+    // Espelhamento: remove clientes/equipe/pipeline que saíram da planilha
+    try {
+      const existingClients = $app.findRecordsByFilter('clients_revenue', '', '', 500, 0)
+      for (let i = 0; i < existingClients.length; i++) {
+        const ec = existingClients[i]
+        if (
+          importedClientIds.length === 0 ||
+          importedClientIds.indexOf(ec.id) === -1 ||
+          isInternalGhost2(ec.getString('client'))
+        ) {
+          $app.delete(ec)
         }
-      } catch (cleanErr) {
-        console.log('[HourlySync] Error pruning orphan clients:', cleanErr)
       }
+    } catch (cleanErr) {
+      console.log('[HourlySync] Erro ao remover clientes órfãos:', cleanErr)
     }
 
-    // Prune orphan team members
-    if (importedTeamIds.length > 0) {
-      try {
-        const existingTeam = $app.findRecordsByFilter('team_occupation', '', '', 500, 0)
-        for (let i = 0; i < existingTeam.length; i++) {
-          const et = existingTeam[i]
-          if (importedTeamIds.indexOf(et.id) === -1) {
-            $app.delete(et)
-          }
+    try {
+      const existingTeam = $app.findRecordsByFilter('team_occupation', '', '', 500, 0)
+      for (let i = 0; i < existingTeam.length; i++) {
+        const et = existingTeam[i]
+        if (importedTeamIds.length === 0 || importedTeamIds.indexOf(et.id) === -1) {
+          $app.delete(et)
         }
-      } catch (cleanErr) {
-        console.log('[HourlySync] Error pruning orphan team:', cleanErr)
       }
+    } catch (cleanErr) {
+      console.log('[HourlySync] Erro ao remover equipe órfã:', cleanErr)
     }
 
-    // Prune orphan pipeline opportunities
-    if (importedPipeIds.length > 0) {
-      try {
-        const existingPipe = $app.findRecordsByFilter('pipeline_opportunities', '', '', 500, 0)
-        for (let i = 0; i < existingPipe.length; i++) {
-          const ep = existingPipe[i]
-          if (importedPipeIds.indexOf(ep.id) === -1) {
-            $app.delete(ep)
-          }
+    try {
+      const existingPipe = $app.findRecordsByFilter('pipeline_opportunities', '', '', 500, 0)
+      for (let i = 0; i < existingPipe.length; i++) {
+        const ep = existingPipe[i]
+        if (importedPipeIds.length === 0 || importedPipeIds.indexOf(ep.id) === -1) {
+          $app.delete(ep)
         }
-      } catch (cleanErr) {
-        console.log('[HourlySync] Error pruning orphan pipeline:', cleanErr)
       }
+    } catch (cleanErr) {
+      console.log('[HourlySync] Erro ao remover pipeline órfão:', cleanErr)
     }
 
-    // Dynamic fallback calculation and sanity checks against active database records
+    // Cálculos dinâmicos de fallback e sanidade contra os registros do banco
     const allClients = $app.findRecordsByFilter('clients_revenue', '', '', 200, 0)
     let calcRev = 0
-    let calcClientHours = 0
     let activeCount = 0
     for (let i = 0; i < allClients.length; i++) {
       const c = allClients[i]
       if (c.getString('status') === 'Ativo') {
         calcRev += c.getFloat('revenue') || 0
-        calcClientHours += c.getFloat('hours_month') || 0
         activeCount++
       }
     }
@@ -571,11 +837,11 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
       calcPipeWeighted += p.getFloat('weighted_value') || 0
     }
 
-    // Sanity check: if monthlyRevenue from banner is missing or corrupted (< 1000 while active clients sum > 1000)
+    // Fallbacks de sanidade
     if (monthlyRevenue <= 0 || (calcRev > 1000 && monthlyRevenue < 1000)) {
       monthlyRevenue = calcRev
     }
-    // Fixed overhead in the model is R$ 6.125,00
+    // Overhead fixo do modelo: R$ 6.125,00
     const expectedTotalCost = calcSalary + 6125
     if (totalCost <= 0 || (expectedTotalCost > 1000 && totalCost < 1000)) {
       totalCost = expectedTotalCost
@@ -597,7 +863,7 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
     }
 
     console.log(
-      '[HourlySync] Resolved metrics: Revenue=' +
+      '[HourlySync] Métricas resolvidas: Revenue=' +
         monthlyRevenue +
         ' Cost=' +
         totalCost +
@@ -613,13 +879,11 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
         pipelineTotal,
     )
 
-    // Save dashboard_metrics
+    // Salva dashboard_metrics
     let mRec
     try {
       const existingM = $app.findRecordsByFilter('dashboard_metrics', '', '', 1, 0)
-      if (existingM && existingM.length > 0) {
-        mRec = existingM[0]
-      }
+      if (existingM && existingM.length > 0) mRec = existingM[0]
     } catch (_) {}
 
     if (!mRec) {
@@ -627,6 +891,7 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
       mRec = new Record(col)
     }
 
+    const nowIso = new Date().toISOString()
     mRec.set('monthly_revenue', monthlyRevenue)
     mRec.set('total_cost', totalCost)
     mRec.set('ebitda_margin', ebitdaMargin)
@@ -638,47 +903,333 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
     mRec.set('weighted_pipeline', weightedPipeline)
     mRec.set('pipeline_total_value', pipelineTotal)
     mRec.set('active_contracts_count', activeCount)
-    mRec.set('synced_at', new Date().toISOString())
+    mRec.set('synced_at', nowIso)
     mRec.set('period_label', 'Setembro 2026')
     $app.save(mRec)
 
-    console.log('[HourlySync] Sync completed successfully at ' + new Date().toISOString())
+    console.log(
+      '[HourlySync] Sync concluído em ' +
+        new Date().toISOString() +
+        ' — clientes=' +
+        importedClientIds.length +
+        ' equipe=' +
+        importedTeamIds.length +
+        ' pipeline=' +
+        importedPipeIds.length,
+    )
   } catch (err) {
-    console.log('[HourlySync] Error during sync:', err)
+    console.log('[HourlySync] Erro durante o sync:', err)
   }
 })
 
-// Manual sync endpoint for authenticated triggers
+// ---------------------------------------------------------------------------
+// HANDLER 2: ROTA MANUAL /sync-now — botão "Atualizar planilha"
+// (mesma lógica inline do cron: nada pode ser compartilhado entre handlers)
+// ---------------------------------------------------------------------------
+
 routerAdd(
   'POST',
   '/backend/v1/dashboard/sync-now',
   (e) => {
-    const sheetUrl =
-      'https://docs.google.com/spreadsheets/d/1sF4Q2HmFtfhdHPw1qXv0HjcZDouNJTE4/gviz/tq?tqx=out:csv'
-
     try {
-      const res = $http.send({
-        url: sheetUrl,
-        method: 'GET',
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (compatible; Side3DashboardSync/1.0)',
-          'Cache-Control': 'no-cache, no-store, must-revalidate',
-        },
-        timeout: 25,
-      })
+      let allocCount = 0
+      let allocError = null
+      try {
+        const SHEET_ID = '1sF4Q2HmFtfhdHPw1qXv0HjcZDouNJTE4'
+        const ALLOCATION_TAB_NAME = 'alocação time'
+        const allocationFetchUrl = (encodedTab) =>
+          'https://docs.google.com/spreadsheets/d/' +
+          SHEET_ID +
+          '/gviz/tq?tqx=out:csv&sheet=' +
+          encodeURIComponent(encodedTab)
 
-      if (res.statusCode !== 200) {
-        return e.json(500, {
-          error: 'Falha ao acessar planilha Google Sheets (' + res.statusCode + ')',
-        })
+        const parseCSVRows = (text) => {
+          const lines = []
+          let row = []
+          let inQuotes = false
+          let field = ''
+
+          for (let i = 0; i < text.length; i++) {
+            const char = text[i]
+            const nextChar = text[i + 1]
+
+            if (char === '"') {
+              if (inQuotes && nextChar === '"') {
+                field += '"'
+                i++
+              } else {
+                inQuotes = !inQuotes
+              }
+            } else if (char === ',' && !inQuotes) {
+              row.push(field.trim())
+              field = ''
+            } else if ((char === '\r' || char === '\n') && !inQuotes) {
+              if (char === '\r' && nextChar === '\n') i++
+              row.push(field.trim())
+              field = ''
+              if (row.length > 0 && row.some((c) => c !== '')) lines.push(row)
+              row = []
+            } else {
+              field += char
+            }
+          }
+          if (field.length > 0 || row.length > 0) {
+            row.push(field.trim())
+            if (row.some((c) => c !== '')) lines.push(row)
+          }
+          return lines
+        }
+
+        const parseNum = (str) => {
+          if (str === null || str === undefined) return 0
+          let s = String(str).trim()
+          if (!s || s === '-' || s === '—' || s === '–' || s === 'N/A' || s === 'null') return 0
+
+          let isNegative = false
+          if (s.startsWith('(') && s.endsWith(')')) {
+            isNegative = true
+            s = s.slice(1, -1).trim()
+          } else if (s.startsWith('-')) {
+            isNegative = true
+            s = s.slice(1).trim()
+          }
+
+          s = s.replace(/R\$/gi, '').replace(/[\s\u00A0%h+]/g, '')
+          if (!s) return 0
+
+          if (s.indexOf(',') !== -1 && s.indexOf('.') !== -1) {
+            s = s.replace(/\./g, '').replace(/,/g, '.')
+          } else if (s.indexOf(',') !== -1) {
+            s = s.replace(/,/g, '.')
+          } else if (s.indexOf('.') !== -1) {
+            const parts = s.split('.')
+            if (parts.length > 1) {
+              const isThousands = parts.slice(1).every((p) => p.length === 3)
+              if (isThousands && parts[0].length >= 1 && parts[0].length <= 3) {
+                s = parts.join('')
+              }
+            }
+          }
+
+          const val = parseFloat(s)
+          if (isNaN(val)) return 0
+          return isNegative ? -val : val
+        }
+
+        const normalizeHeader = (h) => {
+          if (!h) return ''
+          return String(h)
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .trim()
+        }
+
+        const isInternalGhost = (name) => {
+          const lower = normalizeHeader(name)
+          return (
+            lower === 'site3 studio' ||
+            lower === 'side3 studio' ||
+            lower === 'site tres studio' ||
+            lower.indexOf('site tr') === 0
+          )
+        }
+
+        const fetchAllocationCsv = () => {
+          const candidates = [
+            ALLOCATION_TAB_NAME,
+            'Alocação Time',
+            'Alocação time',
+            'ALOCAÇÃO TIME',
+          ]
+          let lastStatus = 0
+          for (let i = 0; i < candidates.length; i++) {
+            const candidate = candidates[i]
+            try {
+              const res = $http.send({
+                url: allocationFetchUrl(candidate),
+                method: 'GET',
+                headers: {
+                  'User-Agent': 'Mozilla/5.0 (compatible; Side3DashboardSync/1.0)',
+                  'Cache-Control': 'no-cache, no-store, must-revalidate',
+                },
+                timeout: 25,
+              })
+              lastStatus = res.statusCode
+              if (res.statusCode === 200 && res.raw && String(res.raw).length > 20) {
+                console.log('[AllocSync] Aba correspondente: "' + candidate + '"')
+                return String(res.raw)
+              }
+              console.log('[AllocSync] Aba "' + candidate + '" retornou status ' + res.statusCode)
+            } catch (err) {
+              console.log('[AllocSync] Erro ao buscar aba "' + candidate + '":', err)
+            }
+          }
+          console.log(
+            '[AllocSync] Não foi possível ler a aba de alocação; último status:',
+            lastStatus,
+          )
+          return null
+        }
+
+        const isNonClientHeader = (header) => {
+          const norm = normalizeHeader(header)
+          if (!norm) return true
+          if (norm === 'colaborador' || norm === 'pessoa' || norm === 'membro' || norm === 'equipe')
+            return true
+          if (norm.indexOf('total') === 0) return true
+          if (norm === 'ocupacao' || norm === 'capacidade') return true
+          if (norm === 'funcao' || norm === 'cargo' || norm === 'papel' || norm === 'vinculo')
+            return true
+          return false
+        }
+
+        const isMemberRow = (firstCol) => {
+          if (!firstCol) return false
+          const norm = normalizeHeader(firstCol)
+          if (norm === 'colaborador' || norm === 'pessoa' || norm === 'membro' || norm === 'equipe')
+            return false
+          if (norm.indexOf('total') === 0) return false
+          if (norm.indexOf('alocacao') === 0) return false
+          return true
+        }
+
+        const runAllocationSync = () => {
+          const csv = fetchAllocationCsv()
+          if (!csv) {
+            throw new Error('Não foi possível ler a aba "' + ALLOCATION_TAB_NAME + '" da planilha')
+          }
+
+          const rows = parseCSVRows(csv)
+          if (rows.length < 2) {
+            throw new Error('Aba "alocação time" vazia ou sem dados suficientes')
+          }
+
+          let headerRowIdx = -1
+          for (let r = 0; r < Math.min(rows.length, 10); r++) {
+            const norm0 = normalizeHeader(rows[r][0])
+            if (
+              ['colaborador', 'pessoa', 'membro', 'equipe', 'alocacao', 'colaboradores'].indexOf(
+                norm0,
+              ) !== -1
+            ) {
+              headerRowIdx = r
+              break
+            }
+          }
+          if (headerRowIdx === -1) {
+            headerRowIdx = 0
+            console.log(
+              '[AllocSync] Rótulo de pessoas não encontrado; assumindo primeira linha:',
+              JSON.stringify(rows[0]),
+            )
+          }
+
+          const headerRow = rows[headerRowIdx]
+          console.log(
+            '[AllocSync] Linha de cabeçalho (' + headerRowIdx + '):',
+            JSON.stringify(headerRow),
+          )
+
+          const clientCols = []
+          for (let c = 1; c < headerRow.length; c++) {
+            const header = (headerRow[c] || '').trim()
+            if (!isNonClientHeader(header) && !isInternalGhost(header)) {
+              clientCols.push({ col: c, name: header })
+            }
+          }
+          console.log(
+            '[AllocSync] Colunas de cliente (' + clientCols.length + '):',
+            JSON.stringify(clientCols.map((x) => x.name)),
+          )
+          if (clientCols.length === 0) {
+            throw new Error('Nenhuma coluna de cliente encontrada na aba "alocação time"')
+          }
+
+          const pairs = []
+          for (let r = headerRowIdx + 1; r < rows.length; r++) {
+            const line = rows[r]
+            const firstCol = (line[0] || '').trim()
+            if (!isMemberRow(firstCol)) continue
+            const member = firstCol
+            for (let i = 0; i < clientCols.length; i++) {
+              const cc = clientCols[i]
+              const raw = line[cc.col]
+              if (raw === undefined || raw === null || String(raw).trim() === '') continue
+              const hours = parseNum(raw)
+              if (hours === 0) continue
+              if (isInternalGhost(cc.name)) continue
+              pairs.push({ member: member, client: cc.name, hours: hours })
+            }
+          }
+          console.log('[AllocSync] Pares a gravar:', pairs.length)
+
+          const col = $app.findCollectionByNameOrId('team_allocation')
+          const clientOrderByName = {}
+          for (let i = 0; i < clientCols.length; i++) {
+            clientOrderByName[normalizeHeader(clientCols[i].name)] = i + 1
+          }
+
+          const keptIds = []
+          for (let i = 0; i < pairs.length; i++) {
+            const p = pairs[i]
+            let rec = null
+            try {
+              const matched = $app.findRecordsByFilter(
+                'team_allocation',
+                'member = {:m} && client = {:c}',
+                '',
+                1,
+                0,
+                { m: p.member, c: p.client },
+              )
+              if (matched && matched.length > 0) rec = matched[0]
+            } catch (_) {
+              rec = null
+            }
+            if (!rec) {
+              rec = new Record(col)
+              rec.set('member', p.member)
+              rec.set('client', p.client)
+            }
+            rec.set('hours', p.hours)
+            rec.set('order_index', i + 1)
+            rec.set('client_order', clientOrderByName[normalizeHeader(p.client)] || 999)
+            $app.save(rec)
+            keptIds.push(rec.id)
+          }
+
+          const existing = $app.findRecordsByFilter('team_allocation', '', '', 500, 0)
+          let deleted = 0
+          for (let i = 0; i < existing.length; i++) {
+            const er = existing[i]
+            if (keptIds.indexOf(er.id) === -1) {
+              $app.delete(er)
+              deleted++
+            }
+          }
+          console.log(
+            '[AllocSync] Matriz espelhada:',
+            keptIds.length,
+            'registros mantidos,',
+            deleted,
+            'órfãos apagados',
+          )
+
+          return keptIds.length
+        }
+
+        allocCount = runAllocationSync()
+      } catch (allocErr) {
+        allocError = String(allocErr)
+        console.log('[ManualSync] Erro no sync da matriz de alocação:', allocErr)
       }
 
-      const raw = res.raw || ''
-      if (!raw || raw.length < 50) {
-        return e.json(500, { error: 'Planilha retornou dados vazios' })
-      }
+      // ---- Sync principal (idêntico ao cron) ----
+      const MAIN_SHEET_URL =
+        'https://docs.google.com/spreadsheets/d/1sF4Q2HmFtfhdHPw1qXv0HjcZDouNJTE4/gviz/tq?tqx=out:csv'
 
-      const parseCSVRows = (text) => {
+      const parseCSVRows2 = (text) => {
         const lines = []
         let row = []
         let inQuotes = false
@@ -715,13 +1266,11 @@ routerAdd(
         return lines
       }
 
-      // Robust Brazilian PT-BR number parser
-      const parseNum = (str) => {
+      const parseNum2 = (str) => {
         if (str === null || str === undefined) return 0
         let s = String(str).trim()
         if (!s || s === '-' || s === '—' || s === '–' || s === 'N/A' || s === 'null') return 0
 
-        // Handle accounting parentheses negative e.g. "(1.500,00)" -> "-1500.00"
         let isNegative = false
         if (s.startsWith('(') && s.endsWith(')')) {
           isNegative = true
@@ -731,22 +1280,14 @@ routerAdd(
           s = s.slice(1).trim()
         }
 
-        // Remove currency prefix R$, units like h, %, +, non-breaking spaces, spaces
         s = s.replace(/R\$/gi, '').replace(/[\s\u00A0%h+]/g, '')
         if (!s) return 0
 
-        // Cases:
-        // 1. "74.200" or "104.500" -> thousand dot, NO comma!
-        // In PT-BR, R$ 74.200 is 74,200.00. If we do parseFloat("74.200") JS treats as 74.2!
         if (s.indexOf(',') !== -1 && s.indexOf('.') !== -1) {
-          // Both exist: dots are thousand separators, comma is decimal
           s = s.replace(/\./g, '').replace(/,/g, '.')
         } else if (s.indexOf(',') !== -1) {
-          // Only comma exists: comma is decimal
           s = s.replace(/,/g, '.')
         } else if (s.indexOf('.') !== -1) {
-          // Only dot exists: could be PT-BR thousand separator (e.g. "74.200", "1.312", "104.500")
-          // or a decimal like "111.7"
           const parts = s.split('.')
           if (parts.length > 1) {
             const isThousands = parts.slice(1).every((p) => p.length === 3)
@@ -760,7 +1301,8 @@ routerAdd(
         if (isNaN(val)) return 0
         return isNegative ? -val : val
       }
-      const normalizeHeader = (h) => {
+
+      const normalizeHeader2 = (h) => {
         if (!h) return ''
         return String(h)
           .toLowerCase()
@@ -769,21 +1311,39 @@ routerAdd(
           .trim()
       }
 
-      const isInternalGhost = (name) => {
-        const lower = String(name || '')
-          .toLowerCase()
-          .trim()
+      const isInternalGhost2 = (name) => {
+        const lower = normalizeHeader2(name)
         return (
           lower === 'site3 studio' ||
           lower === 'side3 studio' ||
-          lower === 'site três studio' ||
-          lower === 'site tres studio'
+          lower === 'site tres studio' ||
+          lower.indexOf('site tr') === 0
         )
       }
 
-      const rows = parseCSVRows(raw)
+      const res2 = $http.send({
+        url: MAIN_SHEET_URL,
+        method: 'GET',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; Side3DashboardSync/1.0)',
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+        },
+        timeout: 25,
+      })
 
-      let currentSection = 0 // 0=kpi, 1=clients, 2=team, 3=pipeline
+      if (res2.statusCode !== 200) {
+        throw new Error('Falha ao acessar planilha Google Sheets (' + res2.statusCode + ')')
+      }
+
+      const raw2 = res2.raw || ''
+      if (!raw2 || raw2.length < 50) {
+        throw new Error('Planilha retornou dados vazios')
+      }
+
+      const rows2 = parseCSVRows2(raw2)
+      console.log('[ManualSync] Total de linhas lidas:', rows2.length)
+
+      let currentSection = 0
       let clientOrder = 1
       let teamOrder = 1
       let pipeOrder = 1
@@ -801,8 +1361,8 @@ routerAdd(
       let pipelineTotal = 0
       let netMarginVal = 0
 
-      for (let r = 0; r < rows.length; r++) {
-        const line = rows[r]
+      for (let r = 0; r < rows2.length; r++) {
+        const line = rows2[r]
         const firstCol = (line[0] || '').trim()
 
         if (firstCol.indexOf('1. VISÃO DE CLIENTES') !== -1) {
@@ -821,24 +1381,21 @@ routerAdd(
           continue
         }
 
-        // SECTION 0: KPI BANNER
         if (currentSection === 0) {
           const lineText = line.join(' ')
           if (lineText.indexOf('R$') !== -1 || lineText.indexOf('%') !== -1) {
-            // Collect labels from current or prior rows to match banner cells
             for (let c = 0; c < line.length; c++) {
               const v = (line[c] || '').trim()
               if (!v || v === 'R$' || v === '%') continue
 
-              // Look at labels above (r-1, r-2) across nearby columns (c, c-1, c+1)
               let labelFound = ''
               for (let rowBack = 1; rowBack <= 2; rowBack++) {
                 if (r - rowBack >= 0) {
-                  const checkRow = rows[r - rowBack]
+                  const checkRow = rows2[r - rowBack]
                   for (let colOffset = 0; colOffset <= 1; colOffset++) {
                     const targetCol = c - colOffset
                     if (targetCol >= 0 && checkRow[targetCol]) {
-                      const candidate = normalizeHeader(checkRow[targetCol])
+                      const candidate = normalizeHeader2(checkRow[targetCol])
                       if (candidate.length > 2) {
                         labelFound = candidate
                         break
@@ -849,7 +1406,7 @@ routerAdd(
                 }
               }
 
-              const valNum = parseNum(v)
+              const valNum = parseNum2(v)
               if (labelFound.indexOf('faturamento') !== -1) {
                 if (valNum > 0) monthlyRevenue = valNum
               } else if (labelFound.indexOf('custo') !== -1) {
@@ -877,7 +1434,6 @@ routerAdd(
           continue
         }
 
-        // SECTION 1: CLIENTES
         if (currentSection === 1) {
           if (sectionHeaders.length === 0) {
             if (firstCol.toLowerCase() === 'cliente') {
@@ -894,17 +1450,17 @@ routerAdd(
 
           let clientName = firstCol
           const scope = line[1] || ''
-          const rev = parseNum(line[2])
-          const hours = parseNum(line[3])
-          const allocCost = parseNum(line[4])
-          const marginR = parseNum(line[5])
-          const marginP = parseNum(line[6])
+          const rev = parseNum2(line[2])
+          const hours = parseNum2(line[3])
+          const allocCost = parseNum2(line[4])
+          const marginR = parseNum2(line[5])
+          const marginP = parseNum2(line[6])
           let rawStatus = (line[7] || '').trim()
 
           let isAtivo = false
           let finalStatus = 'Ativo'
 
-          const normStatus = normalizeHeader(rawStatus)
+          const normStatus = normalizeHeader2(rawStatus)
           if (normStatus === 'ativo' || normStatus === 'active') {
             isAtivo = true
             finalStatus = 'Ativo'
@@ -925,13 +1481,11 @@ routerAdd(
             }
           }
 
-          const normClient = normalizeHeader(clientName)
+          const normClient = normalizeHeader2(clientName)
           const isTargetClient =
             normClient === 'airo' || normClient === 'aerooh' || normClient === 'airoh'
           if (isTargetClient) {
-            if (normClient === 'aerooh' || normClient === 'airo' || normClient === 'airoh') {
-              clientName = 'Aerooh'
-            }
+            clientName = 'Aerooh'
             if (rev > 0) {
               isAtivo = true
               finalStatus = 'Ativo'
@@ -943,8 +1497,7 @@ routerAdd(
             finalStatus = 'Ativo'
           }
 
-          // Only active clients are synced. Internal agency rows or inactive/paused contracts are excluded
-          if (!isAtivo || isInternalGhost(clientName)) {
+          if (!isAtivo || isInternalGhost2(clientName)) {
             continue
           }
           const extraFields = {}
@@ -996,7 +1549,7 @@ routerAdd(
           importedClientIds.push(rec.id)
           continue
         }
-        // SECTION 2: EQUIPE
+
         if (currentSection === 2) {
           if (sectionHeaders.length === 0) {
             if (firstCol.toLowerCase() === 'colaborador') {
@@ -1009,11 +1562,11 @@ routerAdd(
 
           const memberName = firstCol
           const role = line[1] || ''
-          const salary = parseNum(line[2])
-          const capHours = parseNum(line[3])
-          const hourlyCost = parseNum(line[4])
-          const allocHours = parseNum(line[5])
-          const occPct = parseNum(line[6])
+          const salary = parseNum2(line[2])
+          const capHours = parseNum2(line[3])
+          const hourlyCost = parseNum2(line[4])
+          const allocHours = parseNum2(line[5])
+          const occPct = parseNum2(line[6])
           let status = (line[7] || '').trim()
           if (!status) {
             status = occPct > 100 ? 'Sobrecarga' : 'Disponível'
@@ -1060,7 +1613,6 @@ routerAdd(
           continue
         }
 
-        // SECTION 3: PIPELINE
         if (currentSection === 3) {
           if (sectionHeaders.length === 0) {
             if (firstCol.toLowerCase() === 'oportunidade') {
@@ -1073,9 +1625,9 @@ routerAdd(
 
           const oppName = firstCol
           const stage = line[1] || ''
-          const prevValue = parseNum(line[2])
-          const prob = parseNum(line[3])
-          const pondValue = parseNum(line[4])
+          const prevValue = parseNum2(line[2])
+          const prob = parseNum2(line[3])
+          const pondValue = parseNum2(line[4])
           const forecastDate = (line[5] || '').trim()
           const estHours = (line[6] || '').trim()
 
@@ -1112,64 +1664,55 @@ routerAdd(
         }
       }
 
-      // Mirroring: remove any records from clients_revenue that were not imported (orphaned/removed from sheet)
-      if (importedClientIds.length > 0) {
-        try {
-          const existingClients = $app.findRecordsByFilter('clients_revenue', '', '', 500, 0)
-          for (let i = 0; i < existingClients.length; i++) {
-            const ec = existingClients[i]
-            if (
-              importedClientIds.indexOf(ec.id) === -1 ||
-              isInternalGhost(ec.getString('client'))
-            ) {
-              $app.delete(ec)
-            }
+      // Espelhamento de clientes/equipe/pipeline
+      try {
+        const existingClients = $app.findRecordsByFilter('clients_revenue', '', '', 500, 0)
+        for (let i = 0; i < existingClients.length; i++) {
+          const ec = existingClients[i]
+          if (
+            importedClientIds.length === 0 ||
+            importedClientIds.indexOf(ec.id) === -1 ||
+            isInternalGhost2(ec.getString('client'))
+          ) {
+            $app.delete(ec)
           }
-        } catch (cleanErr) {
-          console.log('[ManualSync] Error pruning orphan clients:', cleanErr)
         }
+      } catch (cleanErr) {
+        console.log('[ManualSync] Erro ao remover clientes órfãos:', cleanErr)
       }
 
-      // Prune orphan team members
-      if (importedTeamIds.length > 0) {
-        try {
-          const existingTeam = $app.findRecordsByFilter('team_occupation', '', '', 500, 0)
-          for (let i = 0; i < existingTeam.length; i++) {
-            const et = existingTeam[i]
-            if (importedTeamIds.indexOf(et.id) === -1) {
-              $app.delete(et)
-            }
+      try {
+        const existingTeam = $app.findRecordsByFilter('team_occupation', '', '', 500, 0)
+        for (let i = 0; i < existingTeam.length; i++) {
+          const et = existingTeam[i]
+          if (importedTeamIds.length === 0 || importedTeamIds.indexOf(et.id) === -1) {
+            $app.delete(et)
           }
-        } catch (cleanErr) {
-          console.log('[ManualSync] Error pruning orphan team:', cleanErr)
         }
+      } catch (cleanErr) {
+        console.log('[ManualSync] Erro ao remover equipe órfã:', cleanErr)
       }
 
-      // Prune orphan pipeline opportunities
-      if (importedPipeIds.length > 0) {
-        try {
-          const existingPipe = $app.findRecordsByFilter('pipeline_opportunities', '', '', 500, 0)
-          for (let i = 0; i < existingPipe.length; i++) {
-            const ep = existingPipe[i]
-            if (importedPipeIds.indexOf(ep.id) === -1) {
-              $app.delete(ep)
-            }
+      try {
+        const existingPipe = $app.findRecordsByFilter('pipeline_opportunities', '', '', 500, 0)
+        for (let i = 0; i < existingPipe.length; i++) {
+          const ep = existingPipe[i]
+          if (importedPipeIds.length === 0 || importedPipeIds.indexOf(ep.id) === -1) {
+            $app.delete(ep)
           }
-        } catch (cleanErr) {
-          console.log('[ManualSync] Error pruning orphan pipeline:', cleanErr)
         }
+      } catch (cleanErr) {
+        console.log('[ManualSync] Erro ao remover pipeline órfão:', cleanErr)
       }
 
-      // Dynamic fallback calculation and sanity checks against active database records
+      // Fallbacks e métricas
       const allClients = $app.findRecordsByFilter('clients_revenue', '', '', 200, 0)
       let calcRev = 0
-      let calcClientHours = 0
       let activeCount = 0
       for (let i = 0; i < allClients.length; i++) {
         const c = allClients[i]
         if (c.getString('status') === 'Ativo') {
           calcRev += c.getFloat('revenue') || 0
-          calcClientHours += c.getFloat('hours_month') || 0
           activeCount++
         }
       }
@@ -1194,11 +1737,9 @@ routerAdd(
         calcPipeWeighted += p.getFloat('weighted_value') || 0
       }
 
-      // Sanity check: if monthlyRevenue from banner is missing or corrupted (< 1000 while active clients sum > 1000)
       if (monthlyRevenue <= 0 || (calcRev > 1000 && monthlyRevenue < 1000)) {
         monthlyRevenue = calcRev
       }
-      // Fixed overhead in the model is R$ 6.125,00
       const expectedTotalCost = calcSalary + 6125
       if (totalCost <= 0 || (expectedTotalCost > 1000 && totalCost < 1000)) {
         totalCost = expectedTotalCost
@@ -1219,24 +1760,6 @@ routerAdd(
         pipelineTotal = calcPipeTotal
       }
 
-      console.log(
-        '[ManualSync] Resolved metrics: Revenue=' +
-          monthlyRevenue +
-          ' Cost=' +
-          totalCost +
-          ' EBITDA=' +
-          ebitdaMargin +
-          ' NetMargin=' +
-          netMarginVal +
-          ' Occ%=' +
-          occupationPct +
-          ' PipePond=' +
-          weightedPipeline +
-          ' PipeTotal=' +
-          pipelineTotal,
-      )
-
-      // Save dashboard_metrics
       let mRec
       try {
         const existingM = $app.findRecordsByFilter('dashboard_metrics', '', '', 1, 0)
@@ -1248,8 +1771,6 @@ routerAdd(
         mRec = new Record(col)
       }
 
-      const nowIso = new Date().toISOString()
-      mRec.set('period_label', 'Setembro 2026')
       mRec.set('monthly_revenue', monthlyRevenue)
       mRec.set('total_cost', totalCost)
       mRec.set('ebitda_margin', ebitdaMargin)
@@ -1261,26 +1782,23 @@ routerAdd(
       mRec.set('weighted_pipeline', weightedPipeline)
       mRec.set('pipeline_total_value', pipelineTotal)
       mRec.set('active_contracts_count', activeCount)
-      mRec.set('synced_at', nowIso)
+      mRec.set('synced_at', new Date().toISOString())
       mRec.set('period_label', 'Setembro 2026')
       $app.save(mRec)
 
-      // Allocation matrix (tab "alocação time") — best-effort, mirrors the
-      // team_allocation collection exactly to the sheet's matrix
-      let allocCount = 0
-      let allocError = null
-      try {
-        const allocationSync = require(__hooks + '/allocation_sync.js')
-        allocCount = allocationSync.run()
-      } catch (allocErr) {
-        allocError = String(allocErr)
-        console.log('[ManualSync] Allocation matrix sync error:', allocErr)
-      }
+      console.log(
+        '[ManualSync] Resolvido: Revenue=' +
+          monthlyRevenue +
+          ' Cost=' +
+          totalCost +
+          ' EBITDA=' +
+          ebitdaMargin,
+      )
 
       return e.json(200, {
         success: true,
         message: 'Sincronização concluída com sucesso',
-        synced_at: nowIso,
+        synced_at: new Date().toISOString(),
         counts: {
           clients: importedClientIds.length,
           team: importedTeamIds.length,
@@ -1295,3 +1813,296 @@ routerAdd(
   },
   $apis.requireAuth(),
 )
+
+// ---------------------------------------------------------------------------
+// HANDLER 3: BOOTSTRAP — popula a matriz logo após o deploy, sem esperar o
+// cron. O sync é espelhamento idempotente, então rodar a cada boot é seguro.
+// e.next() PRECISA ser a primeira declaração LITERAL do handler — o núcleo do
+// app (incluindo o banco) só inicializa dentro dele.
+// ---------------------------------------------------------------------------
+
+onBootstrap((e) => {
+  e.next()
+  try {
+    const SHEET_ID = '1sF4Q2HmFtfhdHPw1qXv0HjcZDouNJTE4'
+    const ALLOCATION_TAB_NAME = 'alocação time'
+    const allocationFetchUrl = (encodedTab) =>
+      'https://docs.google.com/spreadsheets/d/' +
+      SHEET_ID +
+      '/gviz/tq?tqx=out:csv&sheet=' +
+      encodeURIComponent(encodedTab)
+
+    const parseCSVRows = (text) => {
+      const lines = []
+      let row = []
+      let inQuotes = false
+      let field = ''
+
+      for (let i = 0; i < text.length; i++) {
+        const char = text[i]
+        const nextChar = text[i + 1]
+
+        if (char === '"') {
+          if (inQuotes && nextChar === '"') {
+            field += '"'
+            i++
+          } else {
+            inQuotes = !inQuotes
+          }
+        } else if (char === ',' && !inQuotes) {
+          row.push(field.trim())
+          field = ''
+        } else if ((char === '\r' || char === '\n') && !inQuotes) {
+          if (char === '\r' && nextChar === '\n') i++
+          row.push(field.trim())
+          field = ''
+          if (row.length > 0 && row.some((c) => c !== '')) lines.push(row)
+          row = []
+        } else {
+          field += char
+        }
+      }
+      if (field.length > 0 || row.length > 0) {
+        row.push(field.trim())
+        if (row.some((c) => c !== '')) lines.push(row)
+      }
+      return lines
+    }
+
+    const parseNum = (str) => {
+      if (str === null || str === undefined) return 0
+      let s = String(str).trim()
+      if (!s || s === '-' || s === '—' || s === '–' || s === 'N/A' || s === 'null') return 0
+
+      let isNegative = false
+      if (s.startsWith('(') && s.endsWith(')')) {
+        isNegative = true
+        s = s.slice(1, -1).trim()
+      } else if (s.startsWith('-')) {
+        isNegative = true
+        s = s.slice(1).trim()
+      }
+
+      s = s.replace(/R\$/gi, '').replace(/[\s\u00A0%h+]/g, '')
+      if (!s) return 0
+
+      if (s.indexOf(',') !== -1 && s.indexOf('.') !== -1) {
+        s = s.replace(/\./g, '').replace(/,/g, '.')
+      } else if (s.indexOf(',') !== -1) {
+        s = s.replace(/,/g, '.')
+      } else if (s.indexOf('.') !== -1) {
+        const parts = s.split('.')
+        if (parts.length > 1) {
+          const isThousands = parts.slice(1).every((p) => p.length === 3)
+          if (isThousands && parts[0].length >= 1 && parts[0].length <= 3) {
+            s = parts.join('')
+          }
+        }
+      }
+
+      const val = parseFloat(s)
+      if (isNaN(val)) return 0
+      return isNegative ? -val : val
+    }
+
+    const normalizeHeader = (h) => {
+      if (!h) return ''
+      return String(h)
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim()
+    }
+
+    const isInternalGhost = (name) => {
+      const lower = normalizeHeader(name)
+      return (
+        lower === 'site3 studio' ||
+        lower === 'side3 studio' ||
+        lower === 'site tres studio' ||
+        lower.indexOf('site tr') === 0
+      )
+    }
+
+    const fetchAllocationCsv = () => {
+      const candidates = [ALLOCATION_TAB_NAME, 'Alocação Time', 'Alocação time', 'ALOCAÇÃO TIME']
+      let lastStatus = 0
+      for (let i = 0; i < candidates.length; i++) {
+        const candidate = candidates[i]
+        try {
+          const res = $http.send({
+            url: allocationFetchUrl(candidate),
+            method: 'GET',
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (compatible; Side3DashboardSync/1.0)',
+              'Cache-Control': 'no-cache, no-store, must-revalidate',
+            },
+            timeout: 25,
+          })
+          lastStatus = res.statusCode
+          if (res.statusCode === 200 && res.raw && String(res.raw).length > 20) {
+            console.log('[AllocSync] Aba correspondente: "' + candidate + '"')
+            return String(res.raw)
+          }
+          console.log('[AllocSync] Aba "' + candidate + '" retornou status ' + res.statusCode)
+        } catch (err) {
+          console.log('[AllocSync] Erro ao buscar aba "' + candidate + '":', err)
+        }
+      }
+      console.log('[AllocSync] Não foi possível ler a aba de alocação; último status:', lastStatus)
+      return null
+    }
+
+    const isNonClientHeader = (header) => {
+      const norm = normalizeHeader(header)
+      if (!norm) return true
+      if (norm === 'colaborador' || norm === 'pessoa' || norm === 'membro' || norm === 'equipe')
+        return true
+      if (norm.indexOf('total') === 0) return true
+      if (norm === 'ocupacao' || norm === 'capacidade') return true
+      if (norm === 'funcao' || norm === 'cargo' || norm === 'papel' || norm === 'vinculo')
+        return true
+      return false
+    }
+
+    const isMemberRow = (firstCol) => {
+      if (!firstCol) return false
+      const norm = normalizeHeader(firstCol)
+      if (norm === 'colaborador' || norm === 'pessoa' || norm === 'membro' || norm === 'equipe')
+        return false
+      if (norm.indexOf('total') === 0) return false
+      if (norm.indexOf('alocacao') === 0) return false
+      return true
+    }
+
+    const runAllocationSync = () => {
+      const csv = fetchAllocationCsv()
+      if (!csv) {
+        throw new Error('Não foi possível ler a aba "' + ALLOCATION_TAB_NAME + '" da planilha')
+      }
+
+      const rows = parseCSVRows(csv)
+      if (rows.length < 2) {
+        throw new Error('Aba "alocação time" vazia ou sem dados suficientes')
+      }
+
+      let headerRowIdx = -1
+      for (let r = 0; r < Math.min(rows.length, 10); r++) {
+        const norm0 = normalizeHeader(rows[r][0])
+        if (
+          ['colaborador', 'pessoa', 'membro', 'equipe', 'alocacao', 'colaboradores'].indexOf(
+            norm0,
+          ) !== -1
+        ) {
+          headerRowIdx = r
+          break
+        }
+      }
+      if (headerRowIdx === -1) {
+        headerRowIdx = 0
+        console.log(
+          '[AllocSync] Rótulo de pessoas não encontrado; assumindo primeira linha:',
+          JSON.stringify(rows[0]),
+        )
+      }
+
+      const headerRow = rows[headerRowIdx]
+      console.log(
+        '[AllocSync] Linha de cabeçalho (' + headerRowIdx + '):',
+        JSON.stringify(headerRow),
+      )
+
+      const clientCols = []
+      for (let c = 1; c < headerRow.length; c++) {
+        const header = (headerRow[c] || '').trim()
+        if (!isNonClientHeader(header) && !isInternalGhost(header)) {
+          clientCols.push({ col: c, name: header })
+        }
+      }
+      console.log(
+        '[AllocSync] Colunas de cliente (' + clientCols.length + '):',
+        JSON.stringify(clientCols.map((x) => x.name)),
+      )
+      if (clientCols.length === 0) {
+        throw new Error('Nenhuma coluna de cliente encontrada na aba "alocação time"')
+      }
+
+      const pairs = []
+      for (let r = headerRowIdx + 1; r < rows.length; r++) {
+        const line = rows[r]
+        const firstCol = (line[0] || '').trim()
+        if (!isMemberRow(firstCol)) continue
+        const member = firstCol
+        for (let i = 0; i < clientCols.length; i++) {
+          const cc = clientCols[i]
+          const raw = line[cc.col]
+          if (raw === undefined || raw === null || String(raw).trim() === '') continue
+          const hours = parseNum(raw)
+          if (hours === 0) continue
+          if (isInternalGhost(cc.name)) continue
+          pairs.push({ member: member, client: cc.name, hours: hours })
+        }
+      }
+      console.log('[AllocSync] Pares a gravar:', pairs.length)
+
+      const col = $app.findCollectionByNameOrId('team_allocation')
+      const clientOrderByName = {}
+      for (let i = 0; i < clientCols.length; i++) {
+        clientOrderByName[normalizeHeader(clientCols[i].name)] = i + 1
+      }
+
+      const keptIds = []
+      for (let i = 0; i < pairs.length; i++) {
+        const p = pairs[i]
+        let rec = null
+        try {
+          const matched = $app.findRecordsByFilter(
+            'team_allocation',
+            'member = {:m} && client = {:c}',
+            '',
+            1,
+            0,
+            { m: p.member, c: p.client },
+          )
+          if (matched && matched.length > 0) rec = matched[0]
+        } catch (_) {
+          rec = null
+        }
+        if (!rec) {
+          rec = new Record(col)
+          rec.set('member', p.member)
+          rec.set('client', p.client)
+        }
+        rec.set('hours', p.hours)
+        rec.set('order_index', i + 1)
+        rec.set('client_order', clientOrderByName[normalizeHeader(p.client)] || 999)
+        $app.save(rec)
+        keptIds.push(rec.id)
+      }
+
+      const existing = $app.findRecordsByFilter('team_allocation', '', '', 500, 0)
+      let deleted = 0
+      for (let i = 0; i < existing.length; i++) {
+        const er = existing[i]
+        if (keptIds.indexOf(er.id) === -1) {
+          $app.delete(er)
+          deleted++
+        }
+      }
+      console.log(
+        '[AllocSync] Matriz espelhada:',
+        keptIds.length,
+        'registros mantidos,',
+        deleted,
+        'órfãos apagados',
+      )
+
+      return keptIds.length
+    }
+
+    const n = runAllocationSync()
+    console.log('[AllocSync] Sync de boot concluído:', n, 'registros')
+  } catch (err) {
+    console.log('[AllocSync] Erro no sync de boot (o cron horário tenta de novo):', err)
+  }
+})
