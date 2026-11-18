@@ -1,4 +1,8 @@
 // Hourly cron sync (every hour at minute 0)
+//
+// NOTE: each pb_hooks handler runs in its OWN isolated JSVM context, so the
+// allocation module MUST be required INSIDE the handler (require()` with a
+// shared registry is the only supported cross-handler sharing mechanism).
 cronAdd('daily_sheet_sync', '0 * * * *', () => {
   const sheetUrl =
     'https://docs.google.com/spreadsheets/d/1sF4Q2HmFtfhdHPw1qXv0HjcZDouNJTE4/gviz/tq?tqx=out:csv'
@@ -6,7 +10,8 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
   try {
     // Allocation matrix (tab "alocação time") — runs alongside the main sync
     try {
-      syncAllocationMatrix()
+      const allocationSync = require(__hooks + '/allocation_sync.js')
+      allocationSync.run()
     } catch (allocErr) {
       // Log only: the main sync must not fail because of the matrix
       console.log('[HourlySync] Allocation matrix sync error:', allocErr)
@@ -1265,7 +1270,8 @@ routerAdd(
       let allocCount = 0
       let allocError = null
       try {
-        allocCount = syncAllocationMatrix()
+        const allocationSync = require(__hooks + '/allocation_sync.js')
+        allocCount = allocationSync.run()
       } catch (allocErr) {
         allocError = String(allocErr)
         console.log('[ManualSync] Allocation matrix sync error:', allocErr)
