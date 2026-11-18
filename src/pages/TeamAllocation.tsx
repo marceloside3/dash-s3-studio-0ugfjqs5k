@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import { useAuth } from '@/contexts/AuthContext'
 import { useRealtime } from '@/hooks/use-realtime'
-import type { TeamOccupation, DashboardMetrics } from '@/types/dashboard'
+import type { TeamOccupation, DashboardMetrics, TeamAllocationRecord } from '@/types/dashboard'
 import {
   Users,
   Clock,
@@ -19,73 +19,17 @@ import {
  * Alocação do Time — matriz pessoa × cliente (heatmap) com as horas
  * alocadas de cada colaborador em cada cliente ativo.
  *
- * Fonte de dados: coleção `team_occupation` (sincronizada da planilha
- * Google Sheets pelo backend). As horas por cliente chegam no campo
- * JSON `extra_fields`, cujas chaves são os cabeçalhos dinâmicos das
- * colunas posteriores à "Ocupação %" na aba "2. OCUPAÇÃO & CUSTO-HORA".
+ * Fonte de dados: coleção `team_allocation` (um registro por pessoa ×
+ * cliente, sincronizado pelo backend a partir da ABA "alocação time" da
+ * planilha — colunas dinâmicas, sem intervalo fixo) + `team_occupation`
+ * (capacidade contratada e vínculo de cada pessoa, da aba principal).
  * Nenhum valor financeiro é exibido nesta tela.
  */
 
 const PINK = '#ea3d83'
 
-// Chaves de extra_fields que NÃO são clientes (metadados ou colunas financeiras)
-const NON_CLIENT_KEYS = [
-  'custo hora',
-  'custo/hora',
-  'custo-hora',
-  'custo hora (r$)',
-  'custo_hora',
-  'salario',
-  'salário',
-  'observacoes',
-  'observações',
-  'obs',
-]
-
-const isClientKey = (key: string) => {
-  const norm = key
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .trim()
-  return norm !== '' && !NON_CLIENT_KEYS.some((n) => norm === n || norm.startsWith(n))
-}
-
-const parseHourValue = (val: string | number | undefined): number => {
-  if (val === undefined || val === null) return 0
-  if (typeof val === 'number') return val
-  let s = String(val).trim().toLowerCase()
-  if (!s || s === '-' || s === '—' || s === '–' || s === 'n/a') return 0
-  s = s
-    .replace(/h/g, '')
-    .replace(/R\$/gi, '')
-    .replace(/[\s\u00A0%+]/g, '')
-  if (!s) return 0
-  if (s.indexOf(',') !== -1 && s.indexOf('.') !== -1) {
-    s = s.replace(/\./g, '').replace(/,/g, '.')
-  } else if (s.indexOf(',') !== -1) {
-    s = s.replace(/,/g, '.')
-  }
-  const v = parseFloat(s)
-  return isNaN(v) ? 0 : v
-}
-
 const formatHours = (h: number) =>
   h > 0 ? (Number.isInteger(h) ? `${h}h` : `${h.toFixed(1).replace('.', ',')}h`) : '—'
-
-const parseSheetNum = (val: string | number | undefined): number => {
-  if (val === undefined || val === null) return 0
-  if (typeof val === 'number') return val
-  let s = String(val).trim()
-  if (!s) return 0
-  if (s.indexOf(',') !== -1 && s.indexOf('.') !== -1) {
-    s = s.replace(/\./g, '').replace(/,/g, '.')
-  } else if (s.indexOf(',') !== -1) {
-    s = s.replace(/,/g, '.')
-  }
-  const v = parseFloat(s)
-  return isNaN(v) ? 0 : v
-}
 
 interface MatrixData {
   clientNames: string[]
@@ -104,43 +48,78 @@ interface MatrixData {
   maxCell: number
 }
 
-const buildMatrix = (team: TeamOccupation[]): MatrixData => {
-  const clientSet = new Set<string>()
+const buildMatrix = (team: TeamOccupation[], allocations: TeamAllocationRecord[]): MatrixData => {
+  // Ordem dos clientes conforme a planilha (client_order)
+  const clientSet = new Map<string, number>()
+  const capacityByMember = new Map<string, TeamOccupation>()
+  for (const t of team) capacityByMember.set(t.member, t)
+
   const rows: MatrixData['rows'] = []
   const columnTotals: Record<string, number> = {}
   let grandTotal = 0
   let totalCapacity = 0
   let maxCell = 0
 
+  // Pessoas na ordem da aba principal, seguidas de eventuais exclusivas
+  // da aba de alocação (na ordem em que chegam)
+  const seen = new Set<string>()
+  const orderedTeam: TeamOccupation[] = []
   for (const t of team) {
-    const perClient: Record<string, number> = {}
-    const extra = t.extra_fields || {}
-    for (const [rawKey, rawVal] of Object.entries(extra)) {
-      if (!isClientKey(rawKey)) continue
-      const hours = parseHourValue(rawVal)
-      perClient[rawKey] = hours
-      clientSet.add(rawKey)
-      if (hours > maxCell) maxCell = hours
+    orderedTeam.push(t)
+    seen.add(t.member)
+  }
+  for (const a of allocations) {
+    if (!seen.has(a.member)) {
+      seen.add(a.member)
+      orderedTeam.push({
+        id: 'alloc-' + a.member,
+        member: a.member,
+        role: '',
+        bond_type: 'Time interno',
+        salary: 0,
+        capacity_hours: 0,
+        hourly_cost: 0,
+        allocated_hours: 0,
+        occupation_pct: 0,
+        status: '',
+        order_index: 9999,
+        created: '',
+        updated: '',
+        collectionId: '',
+        collectionName: 'team_occupation',
+      })
     }
-    // Alguns membros podem não ter nenhum cliente mapeado (vagas em aberto)
+  }
+
+  for (const t of orderedTeam) {
+    const perClient: Record<string, number> = {}
+    for (const a of allocations) {
+      if (a.member !== t.member) continue
+      const h = a.hours || 0
+      if (h <= 0) continue
+      perClient[a.client] = h
+      if (!clientSet.has(a.client) || (clientSet.get(a.client) || 0) > (a.client_order || 0)) {
+        clientSet.set(a.client, a.client_order || 0)
+      }
+      if (h > maxCell) maxCell = h
+      columnTotals[a.client] = (columnTotals[a.client] || 0) + h
+      grandTotal += h
+    }
+
     rows.push({
       member: t.member,
       role: t.role,
       bondType: t.bond_type,
       capacityHours: t.capacity_hours || 0,
-      allocatedHours: t.allocated_hours || 0,
+      allocatedHours: Object.values(perClient).reduce((s, h) => s + h, 0),
       occupationPct: t.occupation_pct || 0,
       perClient,
     })
     totalCapacity += t.capacity_hours || 0
-    grandTotal += t.allocated_hours || 0
-    for (const [c, h] of Object.entries(perClient)) {
-      columnTotals[c] = (columnTotals[c] || 0) + h
-    }
   }
 
   return {
-    clientNames: [...clientSet],
+    clientNames: [...clientSet.keys()],
     rows,
     columnTotals,
     grandTotal,
@@ -180,7 +159,7 @@ const getBadge = (bondType: string, occupationPct: number) => {
     return {
       icon: AlertTriangle,
       label: 'Acima de 100%',
-      cls: 'border-[#ea3d83] text-[#ea3d83] bg-[#fdf2f8]',
+      cls: `border-[${PINK}] text-[${PINK}] bg-[#fdf2f8]`,
     }
   return null
 }
@@ -210,6 +189,7 @@ const BondChip = ({ bondType }: { bondType: string }) => {
 export default function TeamAllocation() {
   const { logout } = useAuth()
   const [team, setTeam] = useState<TeamOccupation[]>([])
+  const [allocations, setAllocations] = useState<TeamAllocationRecord[]>([])
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null)
   const [loading, setLoading] = useState(true)
 
@@ -219,21 +199,36 @@ export default function TeamAllocation() {
         sort: 'order_index,created',
       })
       setTeam(teamRes)
+    } catch (err) {
+      console.warn('Erro ao carregar equipe:', err)
+    }
+    try {
+      const allocRes = await pb
+        .collection('team_allocation')
+        .getFullList<TeamAllocationRecord>({ sort: 'order_index,client_order,created' })
+      setAllocations(allocRes)
+    } catch (err) {
+      console.warn('Erro ao carregar alocação por cliente:', err)
+      setAllocations([])
+    }
+    try {
       const metricsRes = await pb.collection('dashboard_metrics').getList<DashboardMetrics>(1, 1, {
         sort: '-created',
       })
       if (metricsRes.items.length > 0) setMetrics(metricsRes.items[0])
     } catch (err) {
-      console.warn('Erro ao carregar alocação do time:', err)
-    } finally {
-      setLoading(false)
+      console.warn('Erro ao carregar métricas:', err)
     }
+    setLoading(false)
   }, [])
 
   useEffect(() => {
     loadData()
   }, [loadData])
 
+  useRealtime<TeamAllocationRecord>('team_allocation', () => {
+    loadData()
+  })
   useRealtime<TeamOccupation>('team_occupation', () => {
     loadData()
   })
@@ -241,7 +236,7 @@ export default function TeamAllocation() {
     if (e.record) setMetrics(e.record)
   })
 
-  const matrix = useMemo(() => buildMatrix(team), [team])
+  const matrix = useMemo(() => buildMatrix(team, allocations), [team, allocations])
 
   const lastSyncDate = metrics?.synced_at
     ? new Date(metrics.synced_at).toLocaleString('pt-BR', {
@@ -389,8 +384,8 @@ export default function TeamAllocation() {
                 Matriz de Alocação · Pessoa × Cliente
               </h2>
               <p className="text-[11px] text-[#8a8a8a] font-medium mt-0.5">
-                Horas mensais alocadas por colaborador em cada cliente ativo — sincronizado da
-                planilha. Sem valores financeiros.
+                Horas mensais alocadas por colaborador em cada cliente ativo — sincronizado da aba
+                "alocação time" da planilha. Sem valores financeiros.
               </p>
             </div>
             {/* Legenda */}
@@ -454,9 +449,11 @@ export default function TeamAllocation() {
                             </span>
                             <BondChip bondType={row.bondType} />
                           </div>
-                          <div className="text-[10px] text-[#8a8a8a] font-medium mt-0.5 max-w-[260px] truncate">
-                            {row.role}
-                          </div>
+                          {row.role && (
+                            <div className="text-[10px] text-[#8a8a8a] font-medium mt-0.5 max-w-[260px] truncate">
+                              {row.role}
+                            </div>
+                          )}
                         </td>
                         {matrix.clientNames.map((c) => {
                           const h = row.perClient[c] || 0

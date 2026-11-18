@@ -71,6 +71,19 @@ export interface ClientSnapshotItem {
   status: string
 }
 
+export interface TeamAllocationRecord {
+  id: string
+  member: string
+  client: string
+  hours: number
+  order_index: number
+  client_order: number
+  created: string
+  updated: string
+  collectionId?: string
+  collectionName?: string
+}
+
 export interface TeamSnapshotItem {
   member: string
   role: string

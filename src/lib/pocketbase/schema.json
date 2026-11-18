@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-18T13:17:28.149Z",
+  "generatedAt": "2026-11-18T13:55:21.573Z",
   "collections": [
     {
       "name": "users",
@@ -615,6 +615,68 @@
       "indexes": [
         "CREATE INDEX idx_weekly_snapshots_date ON weekly_snapshots (snapshot_date DESC)",
         "CREATE INDEX `idx_weekly_snapshots_week_key` ON `weekly_snapshots` (week_key)"
+      ]
+    },
+    {
+      "name": "team_allocation",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != ''",
+        "view": "@request.auth.id != ''",
+        "create": "@request.auth.id != ''",
+        "update": "@request.auth.id != ''",
+        "delete": "@request.auth.id != ''"
+      },
+      "fields": [
+        {
+          "name": "member",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "client",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "hours",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "order_index",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "client_order",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate"]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": ["onCreate", "onUpdate"]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_alloc_member ON team_allocation (member)",
+        "CREATE INDEX idx_alloc_client ON team_allocation (client)",
+        "CREATE UNIQUE INDEX idx_alloc_member_client ON team_allocation (member, client)"
       ]
     }
   ]

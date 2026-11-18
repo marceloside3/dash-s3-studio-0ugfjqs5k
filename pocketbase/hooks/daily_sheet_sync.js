@@ -4,6 +4,14 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
     'https://docs.google.com/spreadsheets/d/1sF4Q2HmFtfhdHPw1qXv0HjcZDouNJTE4/gviz/tq?tqx=out:csv'
 
   try {
+    // Allocation matrix (tab "alocação time") — runs alongside the main sync
+    try {
+      syncAllocationMatrix()
+    } catch (allocErr) {
+      // Log only: the main sync must not fail because of the matrix
+      console.log('[HourlySync] Allocation matrix sync error:', allocErr)
+    }
+
     const res = $http.send({
       url: sheetUrl,
       method: 'GET',
@@ -1252,6 +1260,17 @@ routerAdd(
       mRec.set('period_label', 'Setembro 2026')
       $app.save(mRec)
 
+      // Allocation matrix (tab "alocação time") — best-effort, mirrors the
+      // team_allocation collection exactly to the sheet's matrix
+      let allocCount = 0
+      let allocError = null
+      try {
+        allocCount = syncAllocationMatrix()
+      } catch (allocErr) {
+        allocError = String(allocErr)
+        console.log('[ManualSync] Allocation matrix sync error:', allocErr)
+      }
+
       return e.json(200, {
         success: true,
         message: 'Sincronização concluída com sucesso',
@@ -1260,7 +1279,9 @@ routerAdd(
           clients: importedClientIds.length,
           team: importedTeamIds.length,
           pipeline: importedPipeIds.length,
+          allocation: allocCount,
         },
+        allocation_error: allocError,
       })
     } catch (err) {
       return e.json(500, { error: 'Erro durante sincronização: ' + String(err) })
