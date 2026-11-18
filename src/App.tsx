@@ -5,6 +5,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { AuthProvider } from '@/contexts/AuthContext'
 import { ProtectedRoute } from '@/components/ProtectedRoute'
 import Layout from '@/components/Layout'
+import ErrorBoundary from '@/components/ErrorBoundary'
 import Index from '@/pages/Index'
 import TeamAllocation from '@/pages/TeamAllocation'
 import Login from '@/pages/Login'
@@ -29,7 +30,14 @@ const App = () => (
             }
           >
             <Route path="/" element={<Index />} />
-            <Route path="/alocacao-do-time" element={<TeamAllocation />} />
+            <Route
+              path="/alocacao-do-time"
+              element={
+                <ErrorBoundary>
+                  <TeamAllocation />
+                </ErrorBoundary>
+              }
+            />
           </Route>
 
           {/* Catch-all */}

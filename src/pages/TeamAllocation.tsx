@@ -24,9 +24,24 @@ import {
  * planilha — colunas dinâmicas, sem intervalo fixo) + `team_occupation`
  * (capacidade contratada e vínculo de cada pessoa, da aba principal).
  * Nenhum valor financeiro é exibido nesta tela.
+ *
+ * A construção da matriz é defensiva: qualquer registro ausente, vazio ou
+ * malformado (nome vazio/nulo, horas não numéricas, campos faltando) é
+ * ignorado ou tratado como zero — nunca derruba o render (tela branca).
  */
 
 const PINK = '#ea3d83'
+
+const toNum = (v: unknown): number => {
+  if (typeof v === 'number' && Number.isFinite(v)) return v
+  if (typeof v === 'string') {
+    const n = Number(v.replace(',', '.').trim())
+    if (Number.isFinite(n)) return n
+  }
+  return 0
+}
+
+const asStr = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
 
 const formatHours = (h: number) =>
   h > 0 ? (Number.isInteger(h) ? `${h}h` : `${h.toFixed(1).replace('.', ',')}h`) : '—'
@@ -48,32 +63,48 @@ interface MatrixData {
   maxCell: number
 }
 
-const buildMatrix = (team: TeamOccupation[], rawAllocations: TeamAllocationRecord[]): MatrixData => {
-  // Defesa: registro com "nome" puramente numérico é lixo de sync antigo
-  // (a aba tem ID numérico na coluna A) — nunca vira linha da matriz.
-  const allocations = rawAllocations.filter(
-    (a) => !!a.member && !/^\d+([.,]\d+)?$/.test(String(a.member).trim()),
+const NUMERIC_ONLY = /^\d+([.,]\d+)?$/
+
+const buildMatrix = (
+  team: TeamOccupation[] | null | undefined,
+  rawAllocations: TeamAllocationRecord[] | null | undefined,
+): MatrixData => {
+  // Defesas: entradas nulas/indefinidas viram listas vazias; registro com
+  // "nome" puramente numérico é lixo de sync antigo (ID da coluna A) e um
+  // registro sem cliente não tem coluna — nunca viram linha/coluna.
+  const teamList = Array.isArray(team) ? team : []
+  const allocations = (Array.isArray(rawAllocations) ? rawAllocations : []).filter(
+    (a) =>
+      !!a &&
+      asStr(a?.member) !== '' &&
+      asStr(a?.client) !== '' &&
+      !NUMERIC_ONLY.test(asStr(a.member)),
   )
-  // Ordem dos clientes conforme a planilha (client_order)
   // Casamento de pessoas por nome normalizado (sem acento/caixa): a aba de
   // alocação pode escrever "Natalia Botelho" sem acento enquanto a aba
   // principal traz "Natália Botelho" — é a mesma pessoa.
   const normName = (s: string): string =>
-    s
+    asStr(s)
       .toLowerCase()
       .normalize('NFD')
       .replace(/[̀-ͯ]/g, '')
       .trim()
   const clientSet = new Map<string, number>()
-  const capacityByMember = new Map<string, TeamOccupation>()
-  const allocKeyToCanonical = new Map<string, string>()
-  for (const t of team) capacityByMember.set(t.member, t)
+  const capacityByNorm = new Map<string, TeamOccupation>()
+  for (const t of teamList) {
+    if (!t || asStr(t.member) === '') continue
+    capacityByNorm.set(normName(t.member), t)
+  }
+
+  // Canonicaliza o nome de cada alocação para o nome da aba principal
+  // (mesma pessoa grafada com/sem acento), preservando o nome original
+  // quando a pessoa não existe na aba principal.
+  const canonicalName = new Map<string, string>()
   for (const a of allocations) {
     const key = normName(a.member)
-    if (!allocKeyToCanonical.has(key) && capacityByNormName.has(key)) {
-      allocKeyToCanonical.set(key, capacityByNormName.get(key)!.member)
-    } else if (!allocKeyToCanonical.has(key)) {
-      allocKeyToCanonical.set(key, a.member)
+    if (!canonicalName.has(key)) {
+      const t = capacityByNorm.get(key)
+      canonicalName.set(key, t ? asStr(t.member) : asStr(a.member))
     }
   }
 
@@ -86,63 +117,79 @@ const buildMatrix = (team: TeamOccupation[], rawAllocations: TeamAllocationRecor
   // Pessoas na ordem da aba principal, seguidas de eventuais exclusivas
   // da aba de alocação (na ordem em que chegam)
   const seen = new Set<string>()
-  const orderedTeam: TeamOccupation[] = []
-  for (const t of team) {
-    orderedTeam.push(t)
-    seen.add(t.member)
+  const orderedTeam: { member: string; role: string; bond: string; cap: number; occPct: number }[] =
+    []
+  for (const t of teamList) {
+    if (!t || asStr(t.member) === '') continue
+    if (seen.has(normName(t.member))) continue
+    seen.add(normName(t.member))
+    orderedTeam.push({
+      member: asStr(t.member),
+      role: asStr(t.role),
+      bond: asStr(t.bond_type),
+      cap: toNum(t.capacity_hours),
+      occPct: toNum(t.occupation_pct),
+    })
   }
   for (const a of allocations) {
-    if (!seen.has(a.member)) {
-      seen.add(a.member)
+    const key = normName(a.member)
+    if (!seen.has(key)) {
+      seen.add(key)
       orderedTeam.push({
-        id: 'alloc-' + a.member,
-        member: a.member,
+        member: canonicalName.get(key) || asStr(a.member),
         role: '',
-        bond_type: 'Time interno',
-        salary: 0,
-        capacity_hours: 0,
-        hourly_cost: 0,
-        allocated_hours: 0,
-        occupation_pct: 0,
-        status: '',
-        order_index: 9999,
-        created: '',
-        updated: '',
-        collectionId: '',
-        collectionName: 'team_occupation',
+        bond: 'Time interno',
+        cap: 0,
+        occPct: 0,
       })
     }
   }
 
+  // Índice de alocações por pessoa (nome normalizado) para o lookup por linha
+  const allocByMember = new Map<string, TeamAllocationRecord[]>()
+  for (const a of allocations) {
+    const key = normName(a.member)
+    const list = allocByMember.get(key) || []
+    list.push(a)
+    allocByMember.set(key, list)
+  }
+
   for (const t of orderedTeam) {
+    const key = normName(t.member)
     const perClient: Record<string, number> = {}
-    for (const a of allocations) {
-      if (a.member !== t.member) continue
-      const h = a.hours || 0
+    let rowTotal = 0
+    for (const a of allocByMember.get(key) || []) {
+      const h = toNum(a.hours)
       if (h <= 0) continue
-      perClient[a.client] = h
-      if (!clientSet.has(a.client) || (clientSet.get(a.client) || 0) > (a.client_order || 0)) {
-        clientSet.set(a.client, a.client_order || 0)
+      const client = asStr(a.client)
+      perClient[client] = (perClient[client] || 0) + h
+      const order = toNum(a.client_order)
+      if (!clientSet.has(client) || (clientSet.get(client) || 0) > order) {
+        clientSet.set(client, order)
       }
       if (h > maxCell) maxCell = h
-      columnTotals[a.client] = (columnTotals[a.client] || 0) + h
+      columnTotals[client] = (columnTotals[client] || 0) + h
+      rowTotal += h
       grandTotal += h
     }
 
     rows.push({
       member: t.member,
       role: t.role,
-      bondType: t.bond_type,
-      capacityHours: t.capacity_hours || 0,
-      allocatedHours: Object.values(perClient).reduce((s, h) => s + h, 0),
-      occupationPct: t.occupation_pct || 0,
+      bondType: t.bond,
+      capacityHours: t.cap,
+      allocatedHours: rowTotal,
+      occupationPct: t.occPct,
       perClient,
     })
-    totalCapacity += t.capacity_hours || 0
+    totalCapacity += t.cap
   }
 
+  // Colunas de cliente ordenadas pela ordem da planilha (client_order)
+  const clientNames = [...clientSet.entries()].sort((a, b) => a[1] - b[1]).map(([c]) => c)
+
   return {
-    clientNames: [...clientSet.keys()],
+    clientNames,
     rows,
     columnTotals,
     grandTotal,
@@ -221,15 +268,16 @@ export default function TeamAllocation() {
       const teamRes = await pb.collection('team_occupation').getFullList<TeamOccupation>({
         sort: 'order_index,created',
       })
-      setTeam(teamRes)
+      setTeam(Array.isArray(teamRes) ? teamRes : [])
     } catch (err) {
       console.warn('Erro ao carregar equipe:', err)
+      setTeam([])
     }
     try {
       const allocRes = await pb
         .collection('team_allocation')
         .getFullList<TeamAllocationRecord>({ sort: 'order_index,client_order,created' })
-      setAllocations(allocRes)
+      setAllocations(Array.isArray(allocRes) ? allocRes : [])
     } catch (err) {
       console.warn('Erro ao carregar alocação por cliente:', err)
       setAllocations([])
@@ -238,7 +286,7 @@ export default function TeamAllocation() {
       const metricsRes = await pb.collection('dashboard_metrics').getList<DashboardMetrics>(1, 1, {
         sort: '-created',
       })
-      if (metricsRes.items.length > 0) setMetrics(metricsRes.items[0])
+      if (metricsRes.items.length > 0) setMetrics(metricsRes.items[0] || null)
     } catch (err) {
       console.warn('Erro ao carregar métricas:', err)
     }
@@ -256,19 +304,25 @@ export default function TeamAllocation() {
     loadData()
   })
   useRealtime<DashboardMetrics>('dashboard_metrics', (e) => {
-    if (e.record) setMetrics(e.record)
+    if (e?.record) setMetrics(e.record)
   })
 
-  const matrix = useMemo(() => buildMatrix(team, allocations), [team, allocations])
+  const matrix = useMemo(() => buildMatrix(team || [], allocations || []), [team, allocations])
 
-  const lastSyncDate = metrics?.synced_at
-    ? new Date(metrics.synced_at).toLocaleString('pt-BR', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      })
+  const syncedAt = asStr(metrics?.synced_at)
+  const lastSyncDate = syncedAt
+    ? (() => {
+        const d = new Date(syncedAt)
+        return Number.isNaN(d.getTime())
+          ? null
+          : d.toLocaleString('pt-BR', {
+              day: '2-digit',
+              month: '2-digit',
+              year: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+            })
+      })()
     : null
 
   if (loading) {
@@ -303,7 +357,7 @@ export default function TeamAllocation() {
                 Painel
               </Link>
               <div className="text-[11px] font-bold tracking-[0.14em] uppercase text-[#8a8a8a]">
-                Capacidade & Operações · {metrics?.period_label || 'Período atual'}
+                Capacidade & Operações · {asStr(metrics?.period_label) || 'Período atual'}
               </div>
             </div>
             <h1 className="text-xl sm:text-2xl font-black uppercase tracking-tight text-black mt-0.5">
