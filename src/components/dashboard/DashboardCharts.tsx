@@ -40,25 +40,20 @@ const defaultTeam = [
 ]
 
 export function DashboardCharts({ clients, team }: DashboardChartsProps) {
-  // Filter active clients for Chart 1 (excluding internal ghost rows)
+  // Chart 1: clientes ATIVOS + o cliente INTERNO (Side3 Studio, R$0) — sem
+  // filtro de faturamento > 0 e sem descartar linhas "Total*".
   const clientData = React.useMemo(() => {
     if (!clients || clients.length === 0) return defaultClients
-    const isGhost = (name: string | undefined) => {
+    const isTotalRow = (name: string | undefined) => {
       const lower = (name || '').toLowerCase().trim()
-      return (
-        lower === 'site3 studio' ||
-        lower === 'side3 studio' ||
-        lower === 'site três studio' ||
-        lower === 'site tres studio' ||
-        lower === 'total contratos' ||
-        lower.startsWith('total')
-      )
+      return lower === 'total contratos' || lower.startsWith('total')
     }
-    const active = clients.filter(
-      (c) => !isGhost(c.client) && (c.status || '').toLowerCase() === 'ativo' && c.revenue > 0,
-    )
-    if (active.length === 0) return defaultClients
-    return active.map((c) => ({
+    const chartClients = clients.filter((c) => {
+      const status = (c.status || '').toLowerCase()
+      return !isTotalRow(c.client) && (status === 'ativo' || status === 'interno')
+    })
+    if (chartClients.length === 0) return defaultClients
+    return chartClients.map((c) => ({
       client: c.client,
       revenue: c.revenue,
       allocated_cost: c.allocated_cost,

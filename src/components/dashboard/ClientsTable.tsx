@@ -16,22 +16,19 @@ const formatHours = (val: number | undefined) => {
 }
 
 export function ClientsTable({ clients }: ClientsTableProps) {
-  // Filter out any internal ghost rows or inactive clients, then sort by order_index
+  // Exibe clientes ativos + o cliente INTERNO (Side3 Studio, selo próprio),
+  // nunca linhas "TOTAL*" nem clientes inativos da planilha.
   const sortedClients = React.useMemo(() => {
-    const isGhost = (name: string | undefined) => {
+    const isTotalRow = (name: string | undefined) => {
       const lower = (name || '').toLowerCase().trim()
-      return (
-        lower === 'site3 studio' ||
-        lower === 'side3 studio' ||
-        lower === 'site três studio' ||
-        lower === 'site tres studio' ||
-        lower === 'total contratos' ||
-        lower.startsWith('total')
-      )
+      return lower === 'total contratos' || lower.startsWith('total')
     }
 
     return [...clients]
-      .filter((c) => !isGhost(c.client) && (c.status || '').toLowerCase() === 'ativo')
+      .filter((c) => {
+        const status = (c.status || '').toLowerCase()
+        return !isTotalRow(c.client) && (status === 'ativo' || status === 'interno')
+      })
       .sort((a, b) => (a.order_index || 99) - (b.order_index || 99))
   }, [clients])
 
@@ -102,6 +99,7 @@ export function ClientsTable({ clients }: ClientsTableProps) {
           <tbody>
             {sortedClients.map((c) => {
               const isPaused = c.status === 'Pausado'
+              const isInternal = c.status === 'Interno'
               const isLowMargin = c.margin_pct < 25 && c.margin_pct > 0
 
               return (
@@ -111,6 +109,11 @@ export function ClientsTable({ clients }: ClientsTableProps) {
                 >
                   <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle font-bold">
                     <span className={isPaused ? 'text-[#8a8a8a]' : 'text-black'}>{c.client}</span>
+                    {isInternal && (
+                      <span className="ml-2 inline-block px-[6px] py-[1px] rounded-[4px] text-[9px] font-extrabold uppercase tracking-[0.05em] bg-[rgba(234,61,131,0.12)] text-[#ea3d83] align-middle">
+                        Interno
+                      </span>
+                    )}
                   </td>
                   <td
                     className={`p-[12px_14px] border-b border-[#eeeeee] align-middle text-[11px] ${
@@ -144,9 +147,11 @@ export function ClientsTable({ clients }: ClientsTableProps) {
                     className={`p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-semibold whitespace-nowrap ${
                       isPaused
                         ? 'text-[#8a8a8a]'
-                        : isLowMargin
-                          ? 'text-[#d97706]'
-                          : 'text-[#16a34a]'
+                        : isInternal || c.margin_amount < 0
+                          ? 'text-[#ea3d83]'
+                          : isLowMargin
+                            ? 'text-[#d97706]'
+                            : 'text-[#16a34a]'
                     }`}
                   >
                     {formatCurrency(c.margin_amount)}
@@ -155,19 +160,27 @@ export function ClientsTable({ clients }: ClientsTableProps) {
                     className={`p-[12px_14px] border-b border-[#eeeeee] align-middle text-right tabular-nums font-bold whitespace-nowrap ${
                       isPaused
                         ? 'text-[#8a8a8a]'
-                        : isLowMargin
-                          ? 'text-[#d97706]'
-                          : 'text-[#16a34a]'
+                        : isInternal || c.margin_amount < 0
+                          ? 'text-[#ea3d83]'
+                          : isLowMargin
+                            ? 'text-[#d97706]'
+                            : 'text-[#16a34a]'
                     }`}
                   >
-                    {c.margin_pct > 0
+                    {isInternal
                       ? `${c.margin_pct.toFixed(1).replace('.', ',')}%`
-                      : isPaused
-                        ? '-'
-                        : '0,0%'}
+                      : c.margin_pct > 0
+                        ? `${c.margin_pct.toFixed(1).replace('.', ',')}%`
+                        : isPaused
+                          ? '-'
+                          : '0,0%'}
                   </td>
                   <td className="p-[12px_14px] border-b border-[#eeeeee] align-middle text-center whitespace-nowrap">
-                    {c.status === 'Ativo' ? (
+                    {isInternal ? (
+                      <span className="inline-block px-[7px] py-[2px] rounded-[4px] text-[9.5px] font-extrabold uppercase tracking-[0.04em] bg-[rgba(234,61,131,0.12)] text-[#ea3d83]">
+                        Interno
+                      </span>
+                    ) : c.status === 'Ativo' ? (
                       <span className="inline-block px-[7px] py-[2px] rounded-[4px] text-[9.5px] font-extrabold uppercase tracking-[0.04em] bg-[rgba(22,163,74,0.12)] text-[#16a34a]">
                         Ativo
                       </span>
@@ -194,7 +207,7 @@ export function ClientsTable({ clients }: ClientsTableProps) {
               )
             })}
 
-            {/* Total Row */}
+            {/* Total Row — espelha a linha TOTAL CONTRATOS da planilha */}
             <tr className="bg-[#f7f7f7] font-extrabold border-t-2 border-black">
               <td
                 colSpan={2}

@@ -24,7 +24,7 @@
 // HANDLER 1: CRON HORÁRIO — sync completo (matriz + KPIs/clientes/equipe/pipeline)
 // ---------------------------------------------------------------------------
 
-cronAdd('daily_sheet_sync', '0 * * * *', () => {
+cronAdd('daily_sheet_sync', '* * * * *', () => {
   try {
     // ============ MATRIZ DE ALOCAÇÃO (aba "alocação time") ============
     try {
@@ -342,8 +342,11 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
     }
 
     // ============ SYNC PRINCIPAL (KPIs, clientes, equipe, pipeline) ============
+    // Cache-buster no final da URL: o Google entrega CSV obsoleto (até ~1h)
+    // para URLs repetidas, o que deixava o sync um ciclo inteiro para trás.
     const MAIN_SHEET_URL =
-      'https://docs.google.com/spreadsheets/d/1sF4Q2HmFtfhdHPw1qXv0HjcZDouNJTE4/gviz/tq?tqx=out:csv'
+      'https://docs.google.com/spreadsheets/d/1sF4Q2HmFtfhdHPw1qXv0HjcZDouNJTE4/gviz/tq?tqx=out:csv&headers=0&sid=' +
+      Math.floor(Date.now() / 60000)
 
     const parseCSVRows2 = (text) => {
       const lines = []
@@ -476,6 +479,9 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
     let weightedPipeline = 0
     let pipelineTotal = 0
     let netMarginVal = 0
+    let sheetRevenueTotal = 0
+    let sheetCostTotal = 0
+    let sheetEbitdaTotal = 0
 
     for (let r = 0; r < rows.length; r++) {
       const line = rows[r]
@@ -559,12 +565,35 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
             continue
           }
         }
-        if (
-          firstCol === 'Cliente' ||
-          firstCol.toUpperCase().indexOf('TOTAL') !== -1 ||
-          firstCol === ''
-        )
+        if (firstCol === 'Cliente' || firstCol === '') continue
+
+        // Linha "TOTAL CONTRATOS": guarda os totais OFICIAIS da planilha e
+        // fecha a seção de clientes — nada depois dela é cliente.
+        // (As colunas de valores NÃO têm cabeçalho na tabela — pegamos o
+        // faturamento como o primeiro número > 0 da linha, com fallback
+        // posicional defensivo.)
+        if (firstCol.toUpperCase().indexOf('TOTAL') !== -1) {
+          if (firstCol.toUpperCase().indexOf('CONTRATOS') !== -1) {
+            for (let c = 1; c < line.length; c++) {
+              const v = parseNum2(line[c])
+              if (v === 0) continue
+              if (sheetRevenueTotal === 0 && v > 0) {
+                sheetRevenueTotal = v
+                continue
+              }
+              const header = normalizeHeader2(sectionHeaders[c] || '')
+              if (header.indexOf('hora') !== -1) {
+                // (não usado nos totais do painel)
+              } else if (header.indexOf('custo') !== -1) {
+                sheetCostTotal = v
+              } else if (header.indexOf('ebitda') !== -1 || header.indexOf('operacional') !== -1) {
+                sheetEbitdaTotal = v
+              }
+            }
+          }
+          currentSection = 99
           continue
+        }
 
         let clientName = firstCol
         const scope = line[1] || ''
@@ -616,8 +645,20 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
           finalStatus = 'Ativo'
         }
 
-        // Linhas fantasma internas sempre excluídas
-        if (!isAtivo || isInternalGhost2(clientName)) {
+        // Cliente da OPERAÇÃO INTERNA (Side3 Studio): entra SEMPRE, mesmo sem
+        // contrato/status na planilha — aparece com faturamento R$0, custo,
+        // horas e margem negativa. Não é contrato, então não conta em
+        // activeCount nem soma nos totais do painel.
+        if (isInternalGhost2(clientName)) {
+          finalStatus = 'Interno'
+          // passa pelo filtro abaixo: está dentro da faixa de clientes da
+          // planilha (entre a linha 6 e TOTAL CONTRATOS)
+          isAtivo = true
+        }
+
+        // Clientes removidos/inativos na planilha NÃO entram (o interno é a
+        // única exceção — ele existe dentro da faixa de clientes da planilha).
+        if (!isAtivo) {
           continue
         }
         const extraFields = {}
@@ -791,11 +832,9 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
       const existingClients = $app.findRecordsByFilter('clients_revenue', '', '', 500, 0)
       for (let i = 0; i < existingClients.length; i++) {
         const ec = existingClients[i]
-        if (
-          importedClientIds.length === 0 ||
-          importedClientIds.indexOf(ec.id) === -1 ||
-          isInternalGhost2(ec.getString('client'))
-        ) {
+        // Cliente interno (Side3 Studio) entra na lista importada como os
+        // demais — só sai se deixar de existir na planilha.
+        if (importedClientIds.length === 0 || importedClientIds.indexOf(ec.id) === -1) {
           $app.delete(ec)
         }
       }
@@ -868,7 +907,17 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
     if (totalCost <= 0 || (expectedTotalCost > 1000 && totalCost < 1000)) {
       totalCost = expectedTotalCost
     }
-    if (ebitdaMargin <= 0 || (monthlyRevenue > 1000 && ebitdaMargin < 1000)) {
+    // Faturamento/EBITDA: a linha "TOTAL CONTRATOS" da planilha é a FONTE
+    // OFICIAL — nunca recalculamos somando clientes (evita dupla contagem
+    // com o cliente interno Side3 Studio).
+    if (sheetRevenueTotal > 0) monthlyRevenue = sheetRevenueTotal
+    if (sheetEbitdaTotal > 0) {
+      ebitdaMargin = sheetEbitdaTotal
+    } else if (sheetRevenueTotal > 0 && totalCost > 0) {
+      // EBITDA exato = Faturamento TOTAL CONTRATOS − Custo (o banner da
+      // planilha mostra o valor arredondado; o exato é 119.431,62 − 60.900).
+      ebitdaMargin = Math.round((monthlyRevenue - totalCost) * 100) / 100
+    } else if (ebitdaMargin <= 0 || (monthlyRevenue > 1000 && ebitdaMargin < 1000)) {
       ebitdaMargin = monthlyRevenue - totalCost
     }
     if (netMarginVal <= 0 || (monthlyRevenue > 1000 && netMarginVal < 1000)) {
@@ -1272,7 +1321,8 @@ routerAdd(
 
       // ---- Sync principal (idêntico ao cron) ----
       const MAIN_SHEET_URL =
-        'https://docs.google.com/spreadsheets/d/1sF4Q2HmFtfhdHPw1qXv0HjcZDouNJTE4/gviz/tq?tqx=out:csv'
+        'https://docs.google.com/spreadsheets/d/1sF4Q2HmFtfhdHPw1qXv0HjcZDouNJTE4/gviz/tq?tqx=out:csv&headers=0&sid=' +
+        Math.floor(Date.now() / 60000)
 
       const parseCSVRows2 = (text) => {
         const lines = []
@@ -1405,6 +1455,9 @@ routerAdd(
       let weightedPipeline = 0
       let pipelineTotal = 0
       let netMarginVal = 0
+      let sheetRevenueTotal = 0
+      let sheetCostTotal = 0
+      let sheetEbitdaTotal = 0
 
       for (let r = 0; r < rows2.length; r++) {
         const line = rows2[r]
@@ -1486,12 +1539,38 @@ routerAdd(
               continue
             }
           }
-          if (
-            firstCol === 'Cliente' ||
-            firstCol.toUpperCase().indexOf('TOTAL') !== -1 ||
-            firstCol === ''
-          )
+          if (firstCol === 'Cliente' || firstCol === '') continue
+
+          // Linha "TOTAL CONTRATOS": guarda os totais OFICIAIS da planilha e
+          // fecha a seção de clientes — nada depois dela é cliente.
+          // (As colunas de valores NÃO têm cabeçalho na tabela — pegamos o
+          // faturamento como o primeiro número > 0 da linha, com fallback
+          // posicional defensivo.)
+          if (firstCol.toUpperCase().indexOf('TOTAL') !== -1) {
+            if (firstCol.toUpperCase().indexOf('CONTRATOS') !== -1) {
+              for (let c = 1; c < line.length; c++) {
+                const v = parseNum2(line[c])
+                if (v === 0) continue
+                if (sheetRevenueTotal === 0 && v > 0) {
+                  sheetRevenueTotal = v
+                  continue
+                }
+                const header = normalizeHeader2(sectionHeaders[c] || '')
+                if (header.indexOf('hora') !== -1) {
+                  // (não usado nos totais do painel)
+                } else if (header.indexOf('custo') !== -1) {
+                  sheetCostTotal = v
+                } else if (
+                  header.indexOf('ebitda') !== -1 ||
+                  header.indexOf('operacional') !== -1
+                ) {
+                  sheetEbitdaTotal = v
+                }
+              }
+            }
+            currentSection = 99
             continue
+          }
 
           let clientName = firstCol
           const scope = line[1] || ''
@@ -1542,7 +1621,20 @@ routerAdd(
             finalStatus = 'Ativo'
           }
 
-          if (!isAtivo || isInternalGhost2(clientName)) {
+          // Cliente da OPERAÇÃO INTERNA (Side3 Studio): entra SEMPRE, mesmo sem
+          // contrato/status na planilha — aparece com faturamento R$0, custo,
+          // horas e margem negativa. Não é contrato, então não conta em
+          // activeCount nem soma nos totais do painel.
+          if (isInternalGhost2(clientName)) {
+            finalStatus = 'Interno'
+            // passa pelo filtro abaixo: está dentro da faixa de clientes da
+            // planilha (entre a linha 6 e TOTAL CONTRATOS)
+            isAtivo = true
+          }
+
+          // Clientes removidos/inativos na planilha NÃO entram (o interno é a
+          // única exceção — ele existe dentro da faixa de clientes da planilha).
+          if (!isAtivo) {
             continue
           }
           const extraFields = {}
@@ -1714,11 +1806,9 @@ routerAdd(
         const existingClients = $app.findRecordsByFilter('clients_revenue', '', '', 500, 0)
         for (let i = 0; i < existingClients.length; i++) {
           const ec = existingClients[i]
-          if (
-            importedClientIds.length === 0 ||
-            importedClientIds.indexOf(ec.id) === -1 ||
-            isInternalGhost2(ec.getString('client'))
-          ) {
+          // Cliente interno (Side3 Studio) entra na lista importada como os
+          // demais — só sai se deixar de existir na planilha.
+          if (importedClientIds.length === 0 || importedClientIds.indexOf(ec.id) === -1) {
             $app.delete(ec)
           }
         }
@@ -1789,7 +1879,17 @@ routerAdd(
       if (totalCost <= 0 || (expectedTotalCost > 1000 && totalCost < 1000)) {
         totalCost = expectedTotalCost
       }
-      if (ebitdaMargin <= 0 || (monthlyRevenue > 1000 && ebitdaMargin < 1000)) {
+      // Faturamento/EBITDA: a linha "TOTAL CONTRATOS" da planilha é a FONTE
+      // OFICIAL — nunca recalculamos somando clientes (evita dupla contagem
+      // com o cliente interno Side3 Studio).
+      if (sheetRevenueTotal > 0) monthlyRevenue = sheetRevenueTotal
+      if (sheetEbitdaTotal > 0) {
+        ebitdaMargin = sheetEbitdaTotal
+      } else if (sheetRevenueTotal > 0 && totalCost > 0) {
+        // EBITDA exato = Faturamento TOTAL CONTRATOS − Custo (o banner da
+        // planilha mostra o valor arredondado; o exato é 119.431,62 − 60.900).
+        ebitdaMargin = Math.round((monthlyRevenue - totalCost) * 100) / 100
+      } else if (ebitdaMargin <= 0 || (monthlyRevenue > 1000 && ebitdaMargin < 1000)) {
         ebitdaMargin = monthlyRevenue - totalCost
       }
       if (netMarginVal <= 0 || (monthlyRevenue > 1000 && netMarginVal < 1000)) {

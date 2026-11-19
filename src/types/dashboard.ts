@@ -29,7 +29,7 @@ export interface ClientRevenue extends RecordModel {
   allocated_cost: number
   margin_amount: number
   margin_pct: number
-  status: 'Ativo' | 'Pausado' | string
+  status: 'Ativo' | 'Pausado' | 'Interno' | string
   order_index?: number
   extra_fields?: Record<string, string | number>
 }
