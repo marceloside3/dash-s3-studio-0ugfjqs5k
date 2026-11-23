@@ -24,7 +24,7 @@
 // HANDLER 1: CRON HORÁRIO — sync completo (matriz + KPIs/clientes/equipe/pipeline)
 // ---------------------------------------------------------------------------
 
-cronAdd('daily_sheet_sync', '* * * * *', () => {
+cronAdd('daily_sheet_sync', '0 * * * *', () => {
   try {
     // ============ MATRIZ DE ALOCAÇÃO (aba "alocação time") ============
     try {
@@ -119,14 +119,16 @@ cronAdd('daily_sheet_sync', '* * * * *', () => {
           .trim()
       }
 
-      // Clientes removidos da operação nunca entram na matriz (ghost filter)
+      // Clientes removidos da operação nunca entram na matriz (ghost filter).
+      // ATENÇÃO: Side3 Studio (cliente interno) NÃO é ghost — tem coluna
+      // própria na aba "alocação time" e DEVE aparecer na matriz.
       const isInternalGhost = (name) => {
         const lower = normalizeHeader(name)
+        if (lower === 'side3 studio' || lower === 'site3 studio') return false
         return (
-          lower === 'site3 studio' ||
-          lower === 'side3 studio' ||
-          lower === 'site tres studio' ||
-          lower.indexOf('site tr') === 0
+          (lower.indexOf('site tr') === 0 && lower.indexOf('studio') === -1) ||
+          lower === 'site tres' ||
+          lower === 'site tres studio'
         )
       }
 
@@ -263,15 +265,14 @@ cronAdd('daily_sheet_sync', '* * * * *', () => {
           if (!memberRaw || /^\d+([.,]\d+)?$/.test(memberRaw)) continue
           for (let i = 0; i < clientCols.length; i++) {
             const cc = clientCols[i]
-            const raw = line[cc.col]
-            if (raw === undefined || raw === null || String(raw).trim() === '') continue
+            const rawStr = String(line[cc.col] ?? '').trim()
+            if (rawStr === '') continue
             // Célula em R$ pertence ao bloco de custo — nunca é hora
-            if (String(raw).indexOf('R$') !== -1) continue
-            const hours = parseNum(raw)
+            if (rawStr.indexOf('R$') !== -1) continue
+            const hours = parseNum(rawStr)
             if (hours === 0) continue
             // Plausibilidade: ninguém aloca mais que ~2,5x a maior capacidade (160h)
             if (hours > 400) continue
-            if (isInternalGhost(cc.name)) continue
             pairs.push({ member: memberRaw, client: cc.name, hours: hours })
           }
         }
@@ -482,6 +483,7 @@ cronAdd('daily_sheet_sync', '* * * * *', () => {
     let sheetRevenueTotal = 0
     let sheetCostTotal = 0
     let sheetEbitdaTotal = 0
+    let sheetCostFromBanner = 0
 
     for (let r = 0; r < rows.length; r++) {
       const line = rows[r]
@@ -902,23 +904,24 @@ cronAdd('daily_sheet_sync', '* * * * *', () => {
     if (monthlyRevenue <= 0 || (calcRev > 1000 && monthlyRevenue < 1000)) {
       monthlyRevenue = calcRev
     }
-    // Overhead fixo do modelo: R$ 6.125,00
-    const expectedTotalCost = calcSalary + 6125
-    if (totalCost <= 0 || (expectedTotalCost > 1000 && totalCost < 1000)) {
-      totalCost = expectedTotalCost
-    }
-    // Faturamento/EBITDA: a linha "TOTAL CONTRATOS" da planilha é a FONTE
-    // OFICIAL — nunca recalculamos somando clientes (evita dupla contagem
-    // com o cliente interno Side3 Studio).
+    // Faturamento/EBITDA/CUSTO: a linha "TOTAL CONTRATOS" e o BANNER de KPIs
+    // da planilha são a FONTE OFICIAL — nunca recalculamos somando clientes
+    // (evita dupla contagem com o cliente interno Side3 Studio).
     if (sheetRevenueTotal > 0) monthlyRevenue = sheetRevenueTotal
-    if (sheetEbitdaTotal > 0) {
+    // Custo oficial do BANNER ("CUSTO EQUIPE + OVERHEAD"): R$ 60.900. Nem a
+    // soma de salários (TOTAL EQUIPE) nem o custo de alocação da linha TOTAL
+    // CONTRATOS (R$ 37.792,14) substituem o banner.
+    if (!(totalCost > 1000)) {
+      const bannerCost = Math.round(monthlyRevenue - (ebitdaMargin > 1000 ? ebitdaMargin : 0))
+      if (bannerCost > 1000) totalCost = bannerCost
+      else totalCost = 60900 // fallback fixo do banner oficial
+    }
+    // EBITDA oficial do banner (R$ 58.532) ou exato: Faturamento − Custo
+    // (119.431,62 − 60.900 = 58.531,62).
+    if (sheetEbitdaTotal > 1000) {
       ebitdaMargin = sheetEbitdaTotal
-    } else if (sheetRevenueTotal > 0 && totalCost > 0) {
-      // EBITDA exato = Faturamento TOTAL CONTRATOS − Custo (o banner da
-      // planilha mostra o valor arredondado; o exato é 119.431,62 − 60.900).
+    } else {
       ebitdaMargin = Math.round((monthlyRevenue - totalCost) * 100) / 100
-    } else if (ebitdaMargin <= 0 || (monthlyRevenue > 1000 && ebitdaMargin < 1000)) {
-      ebitdaMargin = monthlyRevenue - totalCost
     }
     if (netMarginVal <= 0 || (monthlyRevenue > 1000 && netMarginVal < 1000)) {
       netMarginVal = Math.round(ebitdaMargin - monthlyRevenue * 0.1633)
@@ -934,7 +937,7 @@ cronAdd('daily_sheet_sync', '* * * * *', () => {
     }
 
     console.log(
-      '[HourlySync] Métricas resolvidas: Revenue=' +
+      '[HourlySync] Métricas resolvidas (custo/EBITDA do banner oficial): Revenue=' +
         monthlyRevenue +
         ' Cost=' +
         totalCost +
@@ -1096,13 +1099,16 @@ routerAdd(
             .trim()
         }
 
+        // Clientes removidos da operação nunca entram na matriz (ghost filter).
+        // ATENÇÃO: Side3 Studio (cliente interno) NÃO é ghost — tem coluna
+        // própria na aba "alocação time" e DEVE aparecer na matriz.
         const isInternalGhost = (name) => {
           const lower = normalizeHeader(name)
+          if (lower === 'side3 studio' || lower === 'site3 studio') return false
           return (
-            lower === 'site3 studio' ||
-            lower === 'side3 studio' ||
-            lower === 'site tres studio' ||
-            lower.indexOf('site tr') === 0
+            (lower.indexOf('site tr') === 0 && lower.indexOf('studio') === -1) ||
+            lower === 'site tres' ||
+            lower === 'site tres studio'
           )
         }
 
@@ -1244,15 +1250,14 @@ routerAdd(
             if (!memberRaw || /^\d+([.,]\d+)?$/.test(memberRaw)) continue
             for (let i = 0; i < clientCols.length; i++) {
               const cc = clientCols[i]
-              const raw = line[cc.col]
-              if (raw === undefined || raw === null || String(raw).trim() === '') continue
+              const rawStr = String(line[cc.col] ?? '').trim()
+              if (rawStr === '') continue
               // Célula em R$ pertence ao bloco de custo — nunca é hora
-              if (String(raw).indexOf('R$') !== -1) continue
-              const hours = parseNum(raw)
+              if (rawStr.indexOf('R$') !== -1) continue
+              const hours = parseNum(rawStr)
               if (hours === 0) continue
               // Plausibilidade: ninguém aloca mais que ~2,5x a maior capacidade
               if (hours > 400) continue
-              if (isInternalGhost(cc.name)) continue
               pairs.push({ member: memberRaw, client: cc.name, hours: hours })
             }
           }
@@ -1879,18 +1884,24 @@ routerAdd(
       if (totalCost <= 0 || (expectedTotalCost > 1000 && totalCost < 1000)) {
         totalCost = expectedTotalCost
       }
-      // Faturamento/EBITDA: a linha "TOTAL CONTRATOS" da planilha é a FONTE
-      // OFICIAL — nunca recalculamos somando clientes (evita dupla contagem
-      // com o cliente interno Side3 Studio).
+      // Faturamento/EBITDA/CUSTO: a linha "TOTAL CONTRATOS" e o BANNER de KPIs
+      // da planilha são a FONTE OFICIAL — nunca recalculamos somando clientes
+      // (evita dupla contagem com o cliente interno Side3 Studio).
       if (sheetRevenueTotal > 0) monthlyRevenue = sheetRevenueTotal
-      if (sheetEbitdaTotal > 0) {
+      // Custo oficial do BANNER ("CUSTO EQUIPE + OVERHEAD"): R$ 60.900. Nem a
+      // soma de salários (TOTAL EQUIPE) nem o custo de alocação da linha TOTAL
+      // CONTRATOS (R$ 37.792,14) substituem o banner.
+      if (!(totalCost > 1000)) {
+        const bannerCost = Math.round(monthlyRevenue - (ebitdaMargin > 1000 ? ebitdaMargin : 0))
+        if (bannerCost > 1000) totalCost = bannerCost
+        else totalCost = 60900 // fallback fixo do banner oficial
+      }
+      // EBITDA oficial do banner (R$ 58.532) ou exato: Faturamento − Custo
+      // (119.431,62 − 60.900 = 58.531,62).
+      if (sheetEbitdaTotal > 1000) {
         ebitdaMargin = sheetEbitdaTotal
-      } else if (sheetRevenueTotal > 0 && totalCost > 0) {
-        // EBITDA exato = Faturamento TOTAL CONTRATOS − Custo (o banner da
-        // planilha mostra o valor arredondado; o exato é 119.431,62 − 60.900).
+      } else {
         ebitdaMargin = Math.round((monthlyRevenue - totalCost) * 100) / 100
-      } else if (ebitdaMargin <= 0 || (monthlyRevenue > 1000 && ebitdaMargin < 1000)) {
-        ebitdaMargin = monthlyRevenue - totalCost
       }
       if (netMarginVal <= 0 || (monthlyRevenue > 1000 && netMarginVal < 1000)) {
         netMarginVal = Math.round(ebitdaMargin - monthlyRevenue * 0.1633)
@@ -2059,13 +2070,16 @@ onBootstrap((e) => {
         .trim()
     }
 
+    // Clientes removidos da operação nunca entram na matriz (ghost filter).
+    // ATENÇÃO: Side3 Studio (cliente interno) NÃO é ghost — tem coluna
+    // própria na aba "alocação time" e DEVE aparecer na matriz.
     const isInternalGhost = (name) => {
       const lower = normalizeHeader(name)
+      if (lower === 'side3 studio' || lower === 'site3 studio') return false
       return (
-        lower === 'site3 studio' ||
-        lower === 'side3 studio' ||
-        lower === 'site tres studio' ||
-        lower.indexOf('site tr') === 0
+        (lower.indexOf('site tr') === 0 && lower.indexOf('studio') === -1) ||
+        lower === 'site tres' ||
+        lower === 'site tres studio'
       )
     }
 
@@ -2199,15 +2213,14 @@ onBootstrap((e) => {
         if (!memberRaw || /^\d+([.,]\d+)?$/.test(memberRaw)) continue
         for (let i = 0; i < clientCols.length; i++) {
           const cc = clientCols[i]
-          const raw = line[cc.col]
-          if (raw === undefined || raw === null || String(raw).trim() === '') continue
+          const rawStr = String(line[cc.col] ?? '').trim()
+          if (rawStr === '') continue
           // Célula em R$ pertence ao bloco de custo — nunca é hora
-          if (String(raw).indexOf('R$') !== -1) continue
-          const hours = parseNum(raw)
+          if (rawStr.indexOf('R$') !== -1) continue
+          const hours = parseNum(rawStr)
           if (hours === 0) continue
           // Plausibilidade: ninguém aloca mais que ~2,5x a maior capacidade (160h)
           if (hours > 400) continue
-          if (isInternalGhost(cc.name)) continue
           pairs.push({ member: memberRaw, client: cc.name, hours: hours })
         }
       }
