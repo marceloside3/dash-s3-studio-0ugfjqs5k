@@ -34,15 +34,20 @@ export function KpiCardsGrid({ metrics, team = [] }: KpiCardsGridProps) {
   const ebitdaMargin = metrics?.ebitda_margin || 0
   const netMarginValue = metrics?.net_margin_value || 0
 
-  // Folha sincronizada: soma dos salários reais do time (vagas em aberto não são custo hoje)
-  const payroll = team.reduce((sum, m) => {
+  // REGRA OFICIAL: folha (E19) e custo fixo (E23) vêm gravados no banco pelo
+  // sync (payroll_cost / fixed_cost) — são células da planilha, não somas
+  // recalculadas no navegador. Fallback: soma dos salários do time.
+  const payrollFromDb = metrics?.payroll_cost || 0
+  const fixedFromDb = metrics?.fixed_cost || 0
+  const payrollFromTeam = team.reduce((sum, m) => {
     const bond = (m.bond_type || '').toLowerCase()
     if (bond === 'vaga') return sum
     return sum + (m.salary || 0)
   }, 0)
+  const payroll = payrollFromDb > 0 ? payrollFromDb : payrollFromTeam
+  const fixedCost =
+    fixedFromDb > 0 ? fixedFromDb : totalCost > 0 ? Math.max(totalCost - payroll, 0) : 0
 
-  // Fixo = custo operacional total (planilha) - folha. Só exibido se der positivo.
-  const fixedCost = totalCost - payroll
   const hasCostBreakdown = !!metrics && payroll > 0 && totalCost > 0
   const costSubtitle = hasCostBreakdown
     ? fixedCost > 0

@@ -484,6 +484,9 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
     let sheetCostTotal = 0
     let sheetEbitdaTotal = 0
     let sheetCostFromBanner = 0
+    // Custo fixo (E23 da aba "Equipe & Custo-Hora") — lido do banner,
+    // linha logo abaixo do CUSTO EQUIPE + FIXO: "Folha R$ 53,8k + Fixo R$ 4,0k".
+    let sheetFixedCost = 0
 
     for (let r = 0; r < rows.length; r++) {
       const line = rows[r]
@@ -508,7 +511,12 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
       // SEÇÃO 0: BANNER DE KPIs
       if (currentSection === 0) {
         const lineText = line.join(' ')
-        if (lineText.indexOf('R$') !== -1 || lineText.indexOf('%') !== -1) {
+        if (
+          lineText.indexOf('R$') !== -1 ||
+          lineText.indexOf('%') !== -1 ||
+          lineText.indexOf('Folha') !== -1 ||
+          lineText.indexOf('Fixo') !== -1
+        ) {
           for (let c = 0; c < line.length; c++) {
             const v = (line[c] || '').trim()
             if (!v || v === 'R$' || v === '%') continue
@@ -532,7 +540,9 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
             }
 
             const valNum = parseNum2(v)
-            if (labelFound.indexOf('faturamento') !== -1) {
+            if (labelFound.indexOf('folha') !== -1 && sheetFixedCost === 0) {
+              if (valNum > 0) sheetFixedCost = valNum // "Folha R$ 53,8k + Fixo R$ 4,0k" → Fixo
+            } else if (labelFound.indexOf('faturamento') !== -1) {
               if (valNum > 0) monthlyRevenue = valNum
             } else if (labelFound.indexOf('custo') !== -1) {
               if (valNum > 0) totalCost = valNum
@@ -908,20 +918,21 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
     // da planilha são a FONTE OFICIAL — nunca recalculamos somando clientes
     // (evita dupla contagem com o cliente interno Side3 Studio).
     if (sheetRevenueTotal > 0) monthlyRevenue = sheetRevenueTotal
-    // Custo oficial do BANNER ("CUSTO EQUIPE + OVERHEAD"): R$ 60.900. Nem a
-    // soma de salários (TOTAL EQUIPE) nem o custo de alocação da linha TOTAL
-    // CONTRATOS (R$ 37.792,14) substituem o banner.
+    // REGRA OFICIAL (definida pelo usuário): o Custo Operacional Total da
+    // agência é a célula C5 da aba "Dashboard Executivo" (banner
+    // "CUSTO EQUIPE + FIXO"), já lido do banner acima. Fallback: Folha (E19,
+    // TOTAL EQUIPE = soma dos salários da equipe) + Custo fixo (E23 = 4.000).
+    // NUNCA somar "Clientes & Faturamento" F6:F17 nem "Alocação Time" K40 —
+    // isso é custo das horas alocadas, não o custo da agência. Não existe
+    // mais taxa de overhead (o antigo "+6125" gravava 59.925 por engano).
     if (!(totalCost > 1000)) {
-      const bannerCost = Math.round(monthlyRevenue - (ebitdaMargin > 1000 ? ebitdaMargin : 0))
-      if (bannerCost > 1000) totalCost = bannerCost
-      else totalCost = 60900 // fallback fixo do banner oficial
+      totalCost = Math.round(calcSalary) + 4000 // E19 + E23
     }
-    // EBITDA oficial do banner (R$ 58.532) ou exato: Faturamento − Custo
-    // (119.431,62 − 60.900 = 58.531,62).
-    if (sheetEbitdaTotal > 1000) {
-      ebitdaMargin = sheetEbitdaTotal
-    } else {
+    // EBITDA oficial = Faturamento − Custo Operacional Total (C5), exato.
+    if (monthlyRevenue > 0 && totalCost > 0) {
       ebitdaMargin = Math.round((monthlyRevenue - totalCost) * 100) / 100
+    } else if (sheetEbitdaTotal > 1000) {
+      ebitdaMargin = sheetEbitdaTotal
     }
     if (netMarginVal <= 0 || (monthlyRevenue > 1000 && netMarginVal < 1000)) {
       netMarginVal = Math.round(ebitdaMargin - monthlyRevenue * 0.1633)
@@ -937,7 +948,7 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
     }
 
     console.log(
-      '[HourlySync] Métricas resolvidas (custo/EBITDA do banner oficial): Revenue=' +
+      '[HourlySync] Métricas resolvidas (custo C5 = folha E19 + fixo E23): Revenue=' +
         monthlyRevenue +
         ' Cost=' +
         totalCost +
@@ -968,6 +979,11 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
     const nowIso = new Date().toISOString()
     mRec.set('monthly_revenue', monthlyRevenue)
     mRec.set('total_cost', totalCost)
+    mRec.set('payroll_cost', Math.round(calcSalary)) // E19 — folha (TOTAL EQUIPE)
+    mRec.set(
+      'fixed_cost',
+      sheetFixedCost > 0 ? sheetFixedCost : Math.round((totalCost - calcSalary) * 100) / 100,
+    ) // E23 — custo fixo, preferido do banner
     mRec.set('ebitda_margin', ebitdaMargin)
     mRec.set('net_margin_value', netMarginVal)
     mRec.set('net_margin_pct', monthlyRevenue > 0 ? (netMarginVal / monthlyRevenue) * 100 : 28.3)
@@ -1463,6 +1479,9 @@ routerAdd(
       let sheetRevenueTotal = 0
       let sheetCostTotal = 0
       let sheetEbitdaTotal = 0
+      // Custo fixo (E23 da aba "Equipe & Custo-Hora") — lido do banner,
+      // linha logo abaixo do CUSTO EQUIPE + FIXO: "Folha R$ 53,8k + Fixo R$ 4,0k".
+      let sheetFixedCost = 0
 
       for (let r = 0; r < rows2.length; r++) {
         const line = rows2[r]
@@ -1486,7 +1505,12 @@ routerAdd(
 
         if (currentSection === 0) {
           const lineText = line.join(' ')
-          if (lineText.indexOf('R$') !== -1 || lineText.indexOf('%') !== -1) {
+          if (
+            lineText.indexOf('R$') !== -1 ||
+            lineText.indexOf('%') !== -1 ||
+            lineText.indexOf('Folha') !== -1 ||
+            lineText.indexOf('Fixo') !== -1
+          ) {
             for (let c = 0; c < line.length; c++) {
               const v = (line[c] || '').trim()
               if (!v || v === 'R$' || v === '%') continue
@@ -1510,7 +1534,9 @@ routerAdd(
               }
 
               const valNum = parseNum2(v)
-              if (labelFound.indexOf('faturamento') !== -1) {
+              if (labelFound.indexOf('folha') !== -1 && sheetFixedCost === 0) {
+                if (valNum > 0) sheetFixedCost = valNum // "Folha R$ 53,8k + Fixo R$ 4,0k" → Fixo
+              } else if (labelFound.indexOf('faturamento') !== -1) {
                 if (valNum > 0) monthlyRevenue = valNum
               } else if (labelFound.indexOf('custo') !== -1) {
                 if (valNum > 0) totalCost = valNum
@@ -1880,28 +1906,24 @@ routerAdd(
       if (monthlyRevenue <= 0 || (calcRev > 1000 && monthlyRevenue < 1000)) {
         monthlyRevenue = calcRev
       }
-      const expectedTotalCost = calcSalary + 6125
-      if (totalCost <= 0 || (expectedTotalCost > 1000 && totalCost < 1000)) {
-        totalCost = expectedTotalCost
-      }
-      // Faturamento/EBITDA/CUSTO: a linha "TOTAL CONTRATOS" e o BANNER de KPIs
-      // da planilha são a FONTE OFICIAL — nunca recalculamos somando clientes
-      // (evita dupla contagem com o cliente interno Side3 Studio).
+      // Faturamento: a linha "TOTAL CONTRATOS" é a FONTE OFICIAL — nunca
+      // recalculamos somando clientes (evita dupla contagem com Side3 Studio).
       if (sheetRevenueTotal > 0) monthlyRevenue = sheetRevenueTotal
-      // Custo oficial do BANNER ("CUSTO EQUIPE + OVERHEAD"): R$ 60.900. Nem a
-      // soma de salários (TOTAL EQUIPE) nem o custo de alocação da linha TOTAL
-      // CONTRATOS (R$ 37.792,14) substituem o banner.
+      // REGRA OFICIAL (definida pelo usuário): o Custo Operacional Total da
+      // agência é a célula C5 da aba "Dashboard Executivo" (banner
+      // "CUSTO EQUIPE + FIXO"), já lido do banner acima. Fallback: Folha (E19,
+      // TOTAL EQUIPE = soma dos salários da equipe) + Custo fixo (E23 = 4.000).
+      // NUNCA somar "Clientes & Faturamento" F6:F17 nem "Alocação Time" K40 —
+      // isso é custo das horas alocadas, não o custo da agência. Não existe
+      // mais taxa de overhead (o antigo "+6125" gravava 59.925 por engano).
       if (!(totalCost > 1000)) {
-        const bannerCost = Math.round(monthlyRevenue - (ebitdaMargin > 1000 ? ebitdaMargin : 0))
-        if (bannerCost > 1000) totalCost = bannerCost
-        else totalCost = 60900 // fallback fixo do banner oficial
+        totalCost = Math.round(calcSalary) + 4000 // E19 + E23
       }
-      // EBITDA oficial do banner (R$ 58.532) ou exato: Faturamento − Custo
-      // (119.431,62 − 60.900 = 58.531,62).
-      if (sheetEbitdaTotal > 1000) {
-        ebitdaMargin = sheetEbitdaTotal
-      } else {
+      // EBITDA oficial = Faturamento − Custo Operacional Total (C5), exato.
+      if (monthlyRevenue > 0 && totalCost > 0) {
         ebitdaMargin = Math.round((monthlyRevenue - totalCost) * 100) / 100
+      } else if (sheetEbitdaTotal > 1000) {
+        ebitdaMargin = sheetEbitdaTotal
       }
       if (netMarginVal <= 0 || (monthlyRevenue > 1000 && netMarginVal < 1000)) {
         netMarginVal = Math.round(ebitdaMargin - monthlyRevenue * 0.1633)
@@ -1929,6 +1951,11 @@ routerAdd(
 
       mRec.set('monthly_revenue', monthlyRevenue)
       mRec.set('total_cost', totalCost)
+      mRec.set('payroll_cost', Math.round(calcSalary)) // E19 — folha (TOTAL EQUIPE)
+      mRec.set(
+        'fixed_cost',
+        sheetFixedCost > 0 ? sheetFixedCost : Math.round((totalCost - calcSalary) * 100) / 100,
+      ) // E23 — custo fixo, preferido do banner
       mRec.set('ebitda_margin', ebitdaMargin)
       mRec.set('net_margin_value', netMarginVal)
       mRec.set('net_margin_pct', monthlyRevenue > 0 ? (netMarginVal / monthlyRevenue) * 100 : 28.3)

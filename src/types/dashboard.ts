@@ -9,6 +9,8 @@ export interface DashboardMetrics extends RecordModel {
   monthly_revenue: number
   total_cost: number
   ebitda_margin: number
+  payroll_cost?: number
+  fixed_cost?: number
   net_margin_value: number
   net_margin_pct: number
   team_hours_allocated: number

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-23T13:13:46.339Z",
+  "generatedAt": "2026-12-01T19:46:56.329Z",
   "collections": [
     {
       "name": "users",
@@ -186,6 +186,18 @@
           "required": false,
           "system": false,
           "autodateTriggers": ["onCreate", "onUpdate"]
+        },
+        {
+          "name": "payroll_cost",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "fixed_cost",
+          "type": "number",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": []
