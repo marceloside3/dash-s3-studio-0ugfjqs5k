@@ -1,124 +1,111 @@
 import { Link } from 'react-router-dom'
-import DreLoginCard from '@/components/dashboard/DreLoginCard'
-import { getDreSession } from '@/services/dre'
-import { BarChart3, LayoutDashboard, LogOut } from 'lucide-react'
-import { useAuth } from '@/contexts/AuthContext'
+import { useAuth, papelVeTudo } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
+import { ArrowRight, Calculator, LayoutDashboard, Lock } from 'lucide-react'
 
-export default function Home() {
+/**
+ * Hub pós-login. O papel da pessoa define o que aparece AQUI:
+ * - admin / sócio → Painel Executivo + DRE Gerencial (completo)
+ * - financeiro (Mari) → apenas DRE Gerencial
+ * Dentro de cada destino não há diferença por papel.
+ */
+const Home = () => {
   const { user, logout } = useAuth()
-  const dreSession = getDreSession()
 
-  // O acesso ao painel é por senha única compartilhada (hook auth_access) —
-  // o registro de sessão é o usuário do sistema e não tem campo "role".
-  // Papéis individuais do DRE vivem em dre_usuarios e são avaliados lá.
-  const canExec = true
-  const canFinanceiro = true
-  void user
+  if (!user) return null
+
+  const veTudo = papelVeTudo(user.papel)
+
+  const destinos = [
+    {
+      to: '/painel',
+      titulo: 'Painel Executivo',
+      descricao: 'Visão geral: faturamento, alocação do time e oportunidades do pipeline.',
+      icone: LayoutDashboard,
+      disponivel: veTudo,
+    },
+    {
+      to: '/dre',
+      titulo: 'DRE Gerencial',
+      descricao:
+        user.papel === 'financeiro'
+          ? 'Lançamento de gastos do DRE.'
+          : 'DRE completo: lançamentos, visão gerencial e acessos.',
+      icone: Calculator,
+      disponivel: true,
+    },
+  ]
 
   return (
-    <div className="min-h-dvh bg-[#f7ebef] flex flex-col items-center justify-center p-6">
-      <div className="w-full max-w-3xl">
-        <div className="flex items-center justify-between mb-8">
-          <div>
-            <h1 className="text-2xl font-bold text-[#2a2a2a]">Side3 Studio</h1>
-            <p className="text-sm text-[#5a5a5a]">
-              Bem-vindo{user?.name ? `, ${user.name}` : ''} — escolha um destino
+    <div className="flex min-h-dvh flex-col bg-[#ededed]">
+      <header className="border-b bg-background">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-6 py-4">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#ea3d83]">
+              Side3 Studio
             </p>
+            <h1 className="truncate text-lg font-bold tracking-tight">
+              Bem-vindo{user.nome ? `, ${user.nome}` : ''}
+            </h1>
           </div>
-          <div className="flex items-center gap-2">
-            {dreSession && (
-              <Badge variant="secondary" className="bg-white/80">
-                DRE: {dreSession.nome} ({dreSession.papel})
-              </Badge>
-            )}
-            <Badge variant="secondary" className="capitalize bg-white/80">
-              painel
-            </Badge>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                localStorage.removeItem('dre_session')
-                logout()
-              }}
-              aria-label="Sair da sessão"
-              className="text-[#5a5a5a]"
-            >
-              <LogOut className="w-4 h-4 mr-1" aria-hidden="true" />
-              Sair
-            </Button>
-          </div>
+          <Button variant="outline" size="sm" onClick={logout}>
+            Sair
+          </Button>
+        </div>
+      </header>
+
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center px-6 py-10">
+        <div className="grid gap-4 sm:grid-cols-2">
+          {destinos.map((d) => {
+            const Icone = d.icone
+            if (!d.disponivel) return null
+            return (
+              <Link
+                key={d.to}
+                to={d.to}
+                className="group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ea3d83] focus-visible:ring-offset-2"
+                aria-label={`Abrir ${d.titulo}`}
+              >
+                <Card className="h-full transition-colors group-hover:border-[#ea3d83]/50">
+                  <CardHeader>
+                    <div className="flex items-center gap-3">
+                      <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#ea3d83]/10">
+                        <Icone className="h-5 w-5 text-[#ea3d83]" aria-hidden="true" />
+                      </span>
+                      <CardTitle className="text-base">{d.titulo}</CardTitle>
+                    </div>
+                    <CardDescription className="pt-1">{d.descricao}</CardDescription>
+                  </CardHeader>
+                  <CardFooter className="text-sm font-medium text-[#ea3d83]">
+                    Abrir
+                    <ArrowRight
+                      className="ml-1 h-4 w-4 transition-transform group-hover:translate-x-0.5"
+                      aria-hidden="true"
+                    />
+                  </CardFooter>
+                </Card>
+              </Link>
+            )
+          })}
         </div>
 
-        <div className="grid md:grid-cols-2 gap-6">
-          {canExec && (
-            <Card className="border-none shadow-lg shadow-rose-200/50 bg-white hover:shadow-xl transition-shadow">
-              <CardHeader>
-                <div className="w-11 h-11 rounded-full bg-[#ea3d83]/10 flex items-center justify-center mb-2">
-                  <LayoutDashboard className="w-5 h-5 text-[#ea3d83]" aria-hidden="true" />
-                </div>
-                <CardTitle className="text-lg font-bold text-[#2a2a2a]">Painel Executivo</CardTitle>
-                <CardDescription>
-                  Visão consolidada: faturamento, custos, ocupação do time e pipeline.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Button asChild className="w-full bg-[#ea3d83] hover:bg-[#d5306f] text-white">
-                  <Link to="/painel">Abrir Painel Executivo</Link>
-                </Button>
-              </CardContent>
-            </Card>
-          )}
-
-          {canFinanceiro && (
-            <Card className="border-none shadow-lg shadow-rose-200/50 bg-white hover:shadow-xl transition-shadow">
-              <CardHeader>
-                <div className="w-11 h-11 rounded-full bg-[#ea3d83]/10 flex items-center justify-center mb-2">
-                  <BarChart3 className="w-5 h-5 text-[#ea3d83]" aria-hidden="true" />
-                </div>
-                <CardTitle className="text-lg font-bold text-[#2a2a2a]">DRE Gerencial</CardTitle>
-                <CardDescription>
-                  Lançamentos de gastos e recebíveis, fechamento mensal e visão anual.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                {dreSession ? (
-                  <>
-                    <Button
-                      asChild
-                      variant="outline"
-                      className="w-full border-[#ea3d83] text-[#ea3d83] hover:bg-[#ea3d83]/5"
-                    >
-                      <Link to="/dre">Abrir DRE Gerencial</Link>
-                    </Button>
-                    <p className="text-xs text-muted-foreground text-center">
-                      Sessão ativa: {dreSession.nome} · {dreSession.papel}
-                    </p>
-                  </>
-                ) : (
-                  <>
-                    <DreLoginCard />
-                    <p className="text-xs text-muted-foreground text-center">
-                      Ou{' '}
-                      <Link to="/dre" className="underline hover:text-foreground">
-                        abrir como Financeiro (padrão)
-                      </Link>
-                      {' — '}
-                      <Link to="/painel" className="underline hover:text-foreground">
-                        ver o Painel Executivo
-                      </Link>
-                      .
-                    </p>
-                  </>
-                )}
-              </CardContent>
-            </Card>
-          )}
-        </div>
-      </div>
+        {!veTudo && (
+          <p className="mt-6 flex items-center gap-2 text-xs text-muted-foreground">
+            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+            Seu acesso cobre apenas o DRE Gerencial — lançamento de gastos.
+          </p>
+        )}
+      </main>
     </div>
   )
 }
+
+export default Home

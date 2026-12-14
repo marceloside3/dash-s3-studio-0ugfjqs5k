@@ -22,7 +22,8 @@ const App = () => (
         <Toaster />
         <Sonner />
         <Routes>
-          {/* Public Auth Route: Senha Única */}
+          {/* Porta de entrada: login INDIVIDUAL (email + senha) — a antiga
+              senha geral compartilhada não concede mais acesso a nada. */}
           <Route path="/login" element={<Login />} />
 
           {/* Protected Routes */}

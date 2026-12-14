@@ -1,81 +1,114 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Loader2, Lock } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
 
-export default function Login() {
-  const { loginWithPassword } = useAuth()
+/**
+ * Porta de entrada única do painel: login INDIVIDUAL (email + senha), as
+ * mesmas credenciais do DRE Gerencial (coleção dre_usuarios). A antiga senha
+ * geral compartilhada não concede mais acesso a nada.
+ */
+const Login = () => {
+  const { loginIndividual } = useAuth()
   const navigate = useNavigate()
-  const [password, setPassword] = useState('')
-  const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState('')
+  const [email, setEmail] = useState('')
+  const [senha, setSenha] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+  const emailRef = useRef<HTMLInputElement>(null)
 
-  async function handleSubmit(e: React.FormEvent) {
+  useEffect(() => {
+    emailRef.current?.focus()
+  }, [])
+
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!password.trim() || submitting) return
-    setSubmitting(true)
-    setError('')
+    setError(null)
+    if (!email.trim() || !senha) {
+      setError('Informe e-mail e senha')
+      return
+    }
+    setLoading(true)
     try {
-      await loginWithPassword(password)
-      // Sessão salva — sai da tela de login para o hub do painel.
+      await loginIndividual(email, senha)
       navigate('/', { replace: true })
     } catch (err) {
-      const msg =
-        err && typeof err === 'object' && 'message' in err
-          ? String((err as Error).message)
-          : 'Não foi possível entrar. Tente novamente.'
-      setError(msg || 'Não foi possível entrar. Tente novamente.')
-      setSubmitting(false)
+      setError(
+        err instanceof Error ? err.message : 'Não foi possível entrar — confira e-mail e senha',
+      )
+    } finally {
+      setLoading(false)
     }
   }
 
   return (
-    <div className="min-h-dvh flex items-center justify-center bg-[#f7ebef] p-6">
-      <Card className="w-full max-w-sm border-none shadow-xl shadow-rose-200/60 bg-white">
-        <CardHeader className="text-center space-y-2">
-          <div className="mx-auto w-12 h-12 rounded-full bg-[#ea3d83]/10 flex items-center justify-center">
-            <Lock className="w-5 h-5 text-[#ea3d83]" aria-hidden="true" />
-          </div>
-          <CardTitle className="text-xl font-bold text-[#2a2a2a]">Side3 Studio</CardTitle>
-          <p className="text-sm text-[#5a5a5a]">Digite a senha de acesso ao painel</p>
+    <div className="flex min-h-dvh items-center justify-center bg-muted/40 p-4">
+      <Card className="w-full max-w-md">
+        <CardHeader className="text-center">
+          <CardTitle className="text-2xl font-bold tracking-tight">Side3 Studio</CardTitle>
+          <CardDescription>Entre com seu acesso individual</CardDescription>
         </CardHeader>
-        <CardContent>
-          <form noValidate onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={submit} noValidate>
+          <CardContent className="space-y-4">
+            {error && (
+              <div
+                role="alert"
+                className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              >
+                {error}
+              </div>
+            )}
             <div className="space-y-2">
-              <Label htmlFor="access-password">Senha de acesso</Label>
+              <Label htmlFor="login-email">E-mail</Label>
               <Input
-                id="access-password"
-                name="password"
+                ref={emailRef}
+                id="login-email"
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                placeholder="voce@side3.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                disabled={loading}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="login-senha">Senha</Label>
+              <Input
+                id="login-senha"
                 type="password"
                 autoComplete="current-password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                aria-invalid={!!error || undefined}
-                className={error ? 'border-destructive' : ''}
+                value={senha}
+                onChange={(e) => setSenha(e.target.value)}
+                disabled={loading}
               />
-              {error && (
-                <p className="text-sm text-destructive" role="alert">
-                  {error}
-                </p>
-              )}
             </div>
-            <Button
-              type="submit"
-              disabled={submitting}
-              aria-disabled={submitting}
-              className="w-full bg-[#ea3d83] hover:bg-[#d5306f] text-white"
-            >
-              {submitting && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
-              {submitting ? 'Entrando…' : 'Entrar'}
+          </CardContent>
+          <CardFooter>
+            <Button type="submit" className="w-full" disabled={loading}>
+              {loading ? 'Entrando…' : 'Entrar'}
             </Button>
-          </form>
-        </CardContent>
+          </CardFooter>
+        </form>
+        <p className="px-6 pb-6 text-center text-xs text-muted-foreground">
+          Não tem acesso? Solicite ao administrador do painel.
+        </p>
       </Card>
+      <Link to="/" className="sr-only">
+        Ir para o início
+      </Link>
     </div>
   )
 }
+
+export default Login

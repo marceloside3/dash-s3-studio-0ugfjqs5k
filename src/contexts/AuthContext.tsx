@@ -1,83 +1,69 @@
 import React, { createContext, useContext, useEffect, useState } from 'react'
-import type { AuthRecord } from 'pocketbase'
 import pb from '@/lib/pocketbase/client'
+import { dreLogin, dreLogout, type DreLoginResult, type DrePapel } from '@/services/dre'
+
+export interface DreUsuarioSessao {
+  id: string
+  nome: string
+  email: string
+  papel: DrePapel
+  token: string
+}
 
 interface AuthContextType {
-  user: AuthRecord | null
-  token: string | null
+  user: DreUsuarioSessao | null
   loading: boolean
-  loginWithPassword: (password: string) => Promise<void>
+  loginIndividual: (email: string, senha: string) => Promise<void>
   logout: () => void
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
+/** Papel determina o que aparece no HUB; dentro do hub não há diferença. */
+export function papelVeTudo(papel: DrePapel | undefined): boolean {
+  return papel === 'admin' || papel === 'socio'
+}
+
+/**
+ * Sessão única do app: o login individual do DRE (dre_usuarios).
+ * A antiga sessão compartilhada (pb.authStore 'users') sai de cena —
+ * quem tinha só ela cai na tela de entrada, como qualquer visitante.
+ */
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<AuthRecord | null>(pb.authStore.record)
-  const [token, setToken] = useState<string | null>(pb.authStore.token)
+  const [user, setUser] = useState<DreUsuarioSessao | null>(() => lerSessao())
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    if (pb.authStore.isValid && pb.authStore.token) {
-      setUser(pb.authStore.record)
-      setToken(pb.authStore.token)
-    } else {
-      setUser(null)
-      setToken(null)
-    }
     setLoading(false)
-
-    const unsub = pb.authStore.onChange((newToken, newRecord) => {
-      setToken(newToken)
-      setUser(newRecord)
-    })
-
-    return () => {
-      unsub()
-    }
   }, [])
 
-  const loginWithPassword = async (password: string) => {
-    let res: { token?: string; record?: AuthRecord; error?: string } | null = null
-    try {
-      res = await pb.send('/backend/v1/auth/access-password', {
-        method: 'POST',
-        body: { password },
-      })
-    } catch (err) {
-      // Erros de rede/HTTP chegam como ClientResponseError — o backend também
-      // pode devolver 401 com { error } no corpo; extrair a mensagem amigável.
-      const fallback =
-        err instanceof Error && err.message
-          ? err.message
-          : 'Não foi possível entrar. Tente novamente.'
-      const bodyMsg =
-        err && typeof err === 'object' && 'response' in err
-          ? (err as { response?: { error?: string; message?: string } }).response
-          : undefined
-      throw new Error(bodyMsg?.error || bodyMsg?.message || fallback)
-    }
-
-    if (!res || !res.token || !res.record) {
-      throw new Error(res?.error || 'Resposta inválida do servidor. Tente novamente.')
-    }
-
-    pb.authStore.save(res.token, res.record)
-    setUser(res.record)
-    setToken(res.token)
+  const loginIndividual = async (email: string, senha: string) => {
+    const res = await dreLogin(email.trim().toLowerCase(), senha)
+    setUser({ ...res.usuario, token: res.token })
   }
 
   const logout = () => {
-    pb.authStore.clear()
+    dreLogout()
     setUser(null)
-    setToken(null)
   }
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, loginWithPassword, logout }}>
+    <AuthContext.Provider value={{ user, loading, loginIndividual, logout }}>
       {children}
     </AuthContext.Provider>
   )
+}
+
+function lerSessao(): DreUsuarioSessao | null {
+  try {
+    const raw = localStorage.getItem('dre_session')
+    if (!raw) return null
+    const data = JSON.parse(raw) as Partial<DreLoginResult>
+    if (!data?.token || !data?.usuario?.id || !data.usuario.papel) return null
+    return { ...data.usuario, token: data.token } as DreUsuarioSessao
+  } catch {
+    return null
+  }
 }
 
 export function useAuth() {

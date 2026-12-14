@@ -9,9 +9,15 @@
 //   - a coleção dre_usuarios guarda SHA-256(senha + SALT) — mesmo algoritmo da
 //     migração 0019 ($security.validatePassword não existe no JSVM).
 
+// Login individual = ÚNICA porta de entrada do app. O hook valida e-mail/senha
+// contra dre_usuarios (mesmo algoritmo da migração 0019/0020: SHA-256(senha+SALT))
+// e devolve um token JWT assinado + os dados da pessoa. Nada de senha geral
+// compartilhada: coleções do painel passam a exigir este token no header
+// Authorization (ver requireDreAuth abaixo).
 routerAdd('POST', '/backend/v1/dre/login', (e) => {
   const DRE_SENHA_SALT = 'side3-dre-gerencial-v1'
   const hashSenha = (senha) => $security.sha256(senha + DRE_SENHA_SALT)
+  const DRE_JWT_SECRET = $os.getenv('DRE_JWT_SECRET') || 'side3-dre-gerencial-v1'
 
   const info = e.requestInfo()
   const email = String((info.body || {}).email || '')
@@ -46,8 +52,21 @@ routerAdd('POST', '/backend/v1/dre/login', (e) => {
     return e.json(401, { error: 'Login ou senha incorretos' })
   }
 
+  // Token de sessão do app (12h): carrega id, papel e nome — lido por
+  // requireDreAuth nos endpoints protegidos. Secret via env DRE_JWT_SECRET.
+  const token = $security.createJWT(
+    {
+      sub: rec.id,
+      papel: rec.getString('papel'),
+      nome: rec.getString('nome'),
+      exp: Math.floor(Date.now() / 1000) + 12 * 3600,
+    },
+    DRE_JWT_SECRET,
+    12 * 3600,
+  )
+
   return e.json(200, {
-    token: $security.randomString(40),
+    token: token,
     usuario: {
       id: rec.id,
       nome: rec.getString('nome'),
@@ -58,10 +77,26 @@ routerAdd('POST', '/backend/v1/dre/login', (e) => {
 })
 
 routerAdd('GET', '/backend/v1/dre/usuarios', (e) => {
-  // Requer sessão do painel (senha única). Papéis individuais vivem em dre_usuarios.
-  const authAdmin = e.requestInfo().auth
-  if (!authAdmin || authAdmin.collection().name !== 'users') {
-    return e.json(403, { error: 'Sessão do painel necessária' })
+  // Requer sessão individual do DRE com papel admin (gerencia acessos).
+  // CALLBACKS RODAM EM VM SEPARADA: a helper validaSessao vive DENTRO do callback
+  // (padrão de hashSenha) e é repetida em cada rota protegida.
+  function validaSessao(papelMinimo) {
+    const DRE_JWT_SECRET = $os.getenv('DRE_JWT_SECRET') || 'side3-dre-gerencial-v1'
+    const header = String(e.request.header.get('Authorization') || '')
+    const raw = header.startsWith('Bearer ') ? header.slice(7) : ''
+    if (!raw) return null
+    try {
+      const payload = $security.parseJWT(raw, DRE_JWT_SECRET)
+      if (!payload || !payload.sub || !payload.exp || payload.exp * 1000 < Date.now()) return null
+      // papelMinimo: 'socio' = admin OU socio; undefined = qualquer papel
+      if (papelMinimo === 'socio' && payload.papel === 'financeiro') return null
+      return payload
+    } catch (_) {
+      return null
+    }
+  }
+  if (!validaSessao('admin')) {
+    return e.json(403, { error: 'Sessão do DRE necessária (papel admin)' })
   }
 
   const records = $app.findRecordsByFilter('dre_usuarios', '', 'nome', 200, 0)
@@ -80,9 +115,22 @@ routerAdd('GET', '/backend/v1/dre/usuarios', (e) => {
 })
 
 routerAdd('POST', '/backend/v1/dre/usuarios', (e) => {
-  const authAdmin = e.requestInfo().auth
-  if (!authAdmin || authAdmin.collection().name !== 'users') {
-    return e.json(403, { error: 'Sessão do painel necessária' })
+  function validaSessao(papelMinimo) {
+    const DRE_JWT_SECRET = $os.getenv('DRE_JWT_SECRET') || 'side3-dre-gerencial-v1'
+    const header = String(e.request.header.get('Authorization') || '')
+    const raw = header.startsWith('Bearer ') ? header.slice(7) : ''
+    if (!raw) return null
+    try {
+      const payload = $security.parseJWT(raw, DRE_JWT_SECRET)
+      if (!payload || !payload.sub || !payload.exp || payload.exp * 1000 < Date.now()) return null
+      if (papelMinimo === 'socio' && payload.papel === 'financeiro') return null
+      return payload
+    } catch (_) {
+      return null
+    }
+  }
+  if (!validaSessao('admin')) {
+    return e.json(403, { error: 'Sessão do DRE necessária (papel admin)' })
   }
 
   const DRE_SENHA_SALT = 'side3-dre-gerencial-v1'
@@ -125,9 +173,22 @@ routerAdd('POST', '/backend/v1/dre/usuarios', (e) => {
 })
 
 routerAdd('PATCH', '/backend/v1/dre/usuarios/{id}', (e) => {
-  const authAdmin = e.requestInfo().auth
-  if (!authAdmin || authAdmin.collection().name !== 'users') {
-    return e.json(403, { error: 'Sessão do painel necessária' })
+  function validaSessao(papelMinimo) {
+    const DRE_JWT_SECRET = $os.getenv('DRE_JWT_SECRET') || 'side3-dre-gerencial-v1'
+    const header = String(e.request.header.get('Authorization') || '')
+    const raw = header.startsWith('Bearer ') ? header.slice(7) : ''
+    if (!raw) return null
+    try {
+      const payload = $security.parseJWT(raw, DRE_JWT_SECRET)
+      if (!payload || !payload.sub || !payload.exp || payload.exp * 1000 < Date.now()) return null
+      if (papelMinimo === 'socio' && payload.papel === 'financeiro') return null
+      return payload
+    } catch (_) {
+      return null
+    }
+  }
+  if (!validaSessao('admin')) {
+    return e.json(403, { error: 'Sessão do DRE necessária (papel admin)' })
   }
 
   const DRE_SENHA_SALT = 'side3-dre-gerencial-v1'
@@ -159,9 +220,22 @@ routerAdd('PATCH', '/backend/v1/dre/usuarios/{id}', (e) => {
 })
 
 routerAdd('DELETE', '/backend/v1/dre/usuarios/{id}', (e) => {
-  const authAdmin = e.requestInfo().auth
-  if (!authAdmin || authAdmin.collection().name !== 'users') {
-    return e.json(403, { error: 'Sessão do painel necessária' })
+  function validaSessao(papelMinimo) {
+    const DRE_JWT_SECRET = $os.getenv('DRE_JWT_SECRET') || 'side3-dre-gerencial-v1'
+    const header = String(e.request.header.get('Authorization') || '')
+    const raw = header.startsWith('Bearer ') ? header.slice(7) : ''
+    if (!raw) return null
+    try {
+      const payload = $security.parseJWT(raw, DRE_JWT_SECRET)
+      if (!payload || !payload.sub || !payload.exp || payload.exp * 1000 < Date.now()) return null
+      if (papelMinimo === 'socio' && payload.papel === 'financeiro') return null
+      return payload
+    } catch (_) {
+      return null
+    }
+  }
+  if (!validaSessao('admin')) {
+    return e.json(403, { error: 'Sessão do DRE necessária (papel admin)' })
   }
 
   let rec
@@ -178,8 +252,21 @@ routerAdd('DELETE', '/backend/v1/dre/usuarios/{id}', (e) => {
 // (coleção clients_revenue, preenchida pelo sync do Sheets). A pessoa seleciona,
 // confirma e lança — nada entra sozinho no DRE. Financeiro não acessa.
 routerAdd('GET', '/backend/v1/dre/sugestoes', (e) => {
-  const auth = e.requestInfo().auth
-  if (!auth || auth.collection().name !== 'users') {
+  function validaSessao(papelMinimo) {
+    const DRE_JWT_SECRET = $os.getenv('DRE_JWT_SECRET') || 'side3-dre-gerencial-v1'
+    const header = String(e.request.header.get('Authorization') || '')
+    const raw = header.startsWith('Bearer ') ? header.slice(7) : ''
+    if (!raw) return null
+    try {
+      const payload = $security.parseJWT(raw, DRE_JWT_SECRET)
+      if (!payload || !payload.sub || !payload.exp || payload.exp * 1000 < Date.now()) return null
+      if (papelMinimo === 'socio' && payload.papel === 'financeiro') return null
+      return payload
+    } catch (_) {
+      return null
+    }
+  }
+  if (!validaSessao('socio')) {
     return e.json(401, { error: 'Não autenticado' })
   }
   const records = $app.findRecordsByFilter(

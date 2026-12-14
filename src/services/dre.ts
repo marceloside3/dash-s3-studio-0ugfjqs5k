@@ -49,12 +49,24 @@ export async function dreLogin(email: string, senha: string): Promise<DreLoginRe
     body: { email, senha },
   })
   const data = res as unknown as DreLoginResult
-  localStorage.setItem(DRE_SESSION_KEY, JSON.stringify(data.usuario))
+  if (!data?.token || !data?.usuario) {
+    throw new Error('Resposta de login inválida')
+  }
+  localStorage.setItem(
+    DRE_SESSION_KEY,
+    JSON.stringify({ token: data.token, usuario: data.usuario }),
+  )
+  pb.authStore.save(data.token, {
+    ...data.usuario,
+    collectionId: '',
+    collectionName: 'dre_usuarios',
+  } as never)
   return data
 }
 
 export function dreLogout() {
   localStorage.removeItem(DRE_SESSION_KEY)
+  pb.authStore.clear()
 }
 
 export async function listDreUsuarios(): Promise<DreUsuario[]> {
