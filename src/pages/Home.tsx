@@ -8,8 +8,12 @@ import { Badge } from '@/components/ui/badge'
 export default function Home() {
   const { user, logout } = useAuth()
 
-  const canExec = user?.role === 'admin' || user?.role === 'executivo'
-  const canFinanceiro = user?.role === 'admin' || user?.role === 'financeiro'
+  // O acesso ao painel é por senha única compartilhada (hook auth_access) —
+  // o registro de sessão é o usuário do sistema e não tem campo "role".
+  // Papéis individuais do DRE vivem em dre_usuarios e são avaliados lá.
+  const canExec = true
+  const canFinanceiro = true
+  void user
 
   return (
     <div className="min-h-dvh bg-[#f7ebef] flex flex-col items-center justify-center p-6">
@@ -23,7 +27,7 @@ export default function Home() {
           </div>
           <div className="flex items-center gap-2">
             <Badge variant="secondary" className="capitalize bg-white/80">
-              {user?.role ?? 'painel'}
+              painel
             </Badge>
             <Button
               variant="ghost"

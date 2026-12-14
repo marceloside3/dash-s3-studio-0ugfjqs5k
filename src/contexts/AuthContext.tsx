@@ -66,13 +66,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const loginWithPassword = async (password: string) => {
-    const res = await pb.send('/backend/v1/auth/access-password', {
-      method: 'POST',
-      body: { password },
-    })
+    let res: { token?: string; record?: AuthRecord; error?: string } | null = null
+    try {
+      res = await pb.send('/backend/v1/auth/access-password', {
+        method: 'POST',
+        body: { password },
+      })
+    } catch (err) {
+      // Erros de rede/HTTP chegam como ClientResponseError — o backend também
+      // pode devolver 401 com { error } no corpo; extrair a mensagem amigável.
+      const fallback =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Não foi possível entrar. Tente novamente.'
+      const bodyMsg =
+        err && typeof err === 'object' && 'response' in err
+          ? (err as { response?: { error?: string; message?: string } }).response
+          : undefined
+      throw new Error(bodyMsg?.error || bodyMsg?.message || fallback)
+    }
 
-    if (!res || !res.token) {
-      throw new Error(res?.error || 'Senha incorreta')
+    if (!res || !res.token || !res.record) {
+      throw new Error(res?.error || 'Resposta inválida do servidor. Tente novamente.')
     }
 
     pb.authStore.save(res.token, res.record)

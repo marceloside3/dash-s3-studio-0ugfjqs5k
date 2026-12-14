@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Loader2, Lock } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
@@ -8,23 +9,26 @@ import { Label } from '@/components/ui/label'
 
 export default function Login() {
   const { loginWithPassword } = useAuth()
+  const navigate = useNavigate()
   const [password, setPassword] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!password || submitting) return
+    if (!password.trim() || submitting) return
     setSubmitting(true)
     setError('')
     try {
       await loginWithPassword(password)
+      // Sessão salva — sai da tela de login para o hub do painel.
+      navigate('/', { replace: true })
     } catch (err) {
-      setError(
+      const msg =
         err && typeof err === 'object' && 'message' in err
           ? String((err as Error).message)
-          : 'Senha incorreta',
-      )
+          : 'Não foi possível entrar. Tente novamente.'
+      setError(msg || 'Não foi possível entrar. Tente novamente.')
       setSubmitting(false)
     }
   }
