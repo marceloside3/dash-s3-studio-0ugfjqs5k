@@ -71,7 +71,6 @@ export default function Index() {
         pb.collection('dashboard_settings').getList<DashboardSettings>(1, 1),
         pb.collection('dashboard_metrics').getList<DashboardMetrics>(1, 1, {
           sort: '-created',
-          filter: 'synced_at != ""',
         }),
       ])
 
