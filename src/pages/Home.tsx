@@ -1,4 +1,6 @@
 import { Link } from 'react-router-dom'
+import DreLoginCard from '@/components/dashboard/DreLoginCard'
+import { getDreSession } from '@/services/dre'
 import { BarChart3, LayoutDashboard, LogOut } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
@@ -7,6 +9,7 @@ import { Badge } from '@/components/ui/badge'
 
 export default function Home() {
   const { user, logout } = useAuth()
+  const dreSession = getDreSession()
 
   // O acesso ao painel é por senha única compartilhada (hook auth_access) —
   // o registro de sessão é o usuário do sistema e não tem campo "role".
@@ -26,13 +29,21 @@ export default function Home() {
             </p>
           </div>
           <div className="flex items-center gap-2">
+            {dreSession && (
+              <Badge variant="secondary" className="bg-white/80">
+                DRE: {dreSession.nome} ({dreSession.papel})
+              </Badge>
+            )}
             <Badge variant="secondary" className="capitalize bg-white/80">
               painel
             </Badge>
             <Button
               variant="ghost"
               size="sm"
-              onClick={logout}
+              onClick={() => {
+                localStorage.removeItem('dre_session')
+                logout()
+              }}
               aria-label="Sair da sessão"
               className="text-[#5a5a5a]"
             >
@@ -73,14 +84,36 @@ export default function Home() {
                   Lançamentos de gastos e recebíveis, fechamento mensal e visão anual.
                 </CardDescription>
               </CardHeader>
-              <CardContent>
-                <Button
-                  asChild
-                  variant="outline"
-                  className="w-full border-[#ea3d83] text-[#ea3d83] hover:bg-[#ea3d83]/5"
-                >
-                  <Link to="/dre">Abrir DRE Gerencial</Link>
-                </Button>
+              <CardContent className="space-y-4">
+                {dreSession ? (
+                  <>
+                    <Button
+                      asChild
+                      variant="outline"
+                      className="w-full border-[#ea3d83] text-[#ea3d83] hover:bg-[#ea3d83]/5"
+                    >
+                      <Link to="/dre">Abrir DRE Gerencial</Link>
+                    </Button>
+                    <p className="text-xs text-muted-foreground text-center">
+                      Sessão ativa: {dreSession.nome} · {dreSession.papel}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <DreLoginCard />
+                    <p className="text-xs text-muted-foreground text-center">
+                      Ou{' '}
+                      <Link to="/dre" className="underline hover:text-foreground">
+                        abrir como Financeiro (padrão)
+                      </Link>
+                      {' — '}
+                      <Link to="/painel" className="underline hover:text-foreground">
+                        ver o Painel Executivo
+                      </Link>
+                      .
+                    </p>
+                  </>
+                )}
               </CardContent>
             </Card>
           )}

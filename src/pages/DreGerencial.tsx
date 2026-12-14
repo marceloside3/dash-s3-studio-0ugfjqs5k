@@ -60,13 +60,29 @@ export default function DreGerencial() {
   const [fechados, setFechados] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
 
+  const [erro, setErro] = useState('')
+
   useEffect(() => {
+    let alive = true
+    setLoading(true)
     Promise.all([listLancamentos(), listMesesFechados()])
       .then(([its, fech]) => {
+        if (!alive) return
         setItens(its)
         setFechados(fech.map((f) => f.mes))
+        setErro('')
       })
-      .finally(() => setLoading(false))
+      .catch(() => {
+        // Falha de rede/sessão expirada não pode derrubar a página —
+        // mostra mensagem e a visão anual segue com zeros.
+        if (alive) setErro('Não foi possível carregar os lançamentos. Recarregue a página.')
+      })
+      .finally(() => {
+        if (alive) setLoading(false)
+      })
+    return () => {
+      alive = false
+    }
   }, [])
 
   const anoStr = String(ano)
@@ -128,6 +144,29 @@ export default function DreGerencial() {
     return <div className="min-h-dvh bg-[#f7ebef] p-6 text-sm text-[#5a5a5a]">Carregando…</div>
   }
 
+  if (erro) {
+    return (
+      <div className="min-h-dvh bg-[#f7ebef] flex items-center justify-center p-6">
+        <Card className="max-w-sm border-none shadow-lg shadow-rose-200/50 bg-white text-center">
+          <CardHeader>
+            <CardTitle className="text-lg font-bold text-[#2a2a2a]">
+              Não foi possível carregar o DRE
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <p className="text-sm text-[#5a5a5a]">{erro}</p>
+            <Button
+              onClick={() => window.location.reload()}
+              className="bg-[#ea3d83] hover:bg-[#d5306f] text-white"
+            >
+              Recarregar
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
+
   return (
     <div className="min-h-dvh bg-[#f7ebef] p-6">
       <div className="max-w-6xl mx-auto space-y-6">
@@ -154,6 +193,13 @@ export default function DreGerencial() {
               <Button asChild variant="outline" className="border-[#ea3d83] text-[#ea3d83]">
                 <Link to="/dre/lancamentos">
                   <BookOpen className="w-4 h-4 mr-1" aria-hidden="true" /> Lançamentos
+                </Link>
+              </Button>
+            )}
+            {papel === 'financeiro' && (
+              <Button asChild variant="outline" className="border-[#ea3d83] text-[#ea3d83]">
+                <Link to="/dre/lancamentos">
+                  <BookOpen className="w-4 h-4 mr-1" aria-hidden="true" /> Lançar gastos
                 </Link>
               </Button>
             )}
