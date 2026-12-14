@@ -90,7 +90,8 @@ export default function DreGerencial() {
   const porMes = useMemo(() => {
     const map = new Map<string, { receita: number; despesa: number }>()
     for (const i of itens) {
-      if (!i.mes.startsWith(anoStr)) continue
+      // Registros antigos/quebrados podem chegar sem mes — não podem derrubar a página.
+      if (!i?.mes || typeof i.mes !== 'string' || !i.mes.startsWith(anoStr)) continue
       const cur = map.get(i.mes) || { receita: 0, despesa: 0 }
       if (i.tipo === 'receita') cur.receita += i.valor
       else cur.despesa += i.valor
@@ -132,8 +133,9 @@ export default function DreGerencial() {
   const despesasAnoPorCategoria = useMemo(() => {
     const map = new Map<string, number>()
     for (const i of itens) {
-      if (i.tipo !== 'despesa' || !i.mes.startsWith(anoStr)) continue
-      map.set(i.categoria, (map.get(i.categoria) || 0) + i.valor)
+      if (i.tipo !== 'despesa' || !i?.mes || !i.mes.startsWith(anoStr)) continue
+      const cat = i.categoria || 'Sem categoria'
+      map.set(cat, (map.get(cat) || 0) + (Number(i.valor) || 0))
     }
     return Array.from(map.entries()).sort((a, b) => b[1] - a[1])
   }, [itens, anoStr])

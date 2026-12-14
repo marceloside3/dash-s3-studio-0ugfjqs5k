@@ -144,6 +144,10 @@ export async function deleteLancamento(id: string): Promise<void> {
 }
 
 export async function duplicarProximoMes(item: DreLancamento): Promise<DreLancamento> {
+  // Registro antigo/quebrado pode chegar sem mes — não pode derrubar a página.
+  if (!item?.mes || typeof item.mes !== 'string') {
+    throw new Error('Lançamento sem competência (mes) — não é possível duplicar')
+  }
   const [y, m] = item.mes.split('-').map(Number)
   const next = new Date(Date.UTC(y, m, 1)) // m é 1-based aqui; Date.UTC usa 0-based
   const nextMes = `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}`

@@ -38,6 +38,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import MonthSelect from '@/components/dre/MonthSelect'
 import { useToast } from '@/hooks/use-toast'
 
 const CATEGORIAS_RECEITA = ['Contratos mensais', 'Projetos avulsos', 'Outros']
@@ -140,6 +141,15 @@ export default function DreLancamentos() {
     }
   }
 
+  // Registros antigos podem chegar sem categoria/natureza — nunca renderizar undefined.
+  const safeItem = (item: DreLancamento): DreLancamento => ({
+    ...item,
+    categoria: item?.categoria || '—',
+    descricao: item?.descricao || '—',
+    natureza: item?.natureza || 'recorrente',
+    valor: Number(item?.valor) || 0,
+  })
+
   async function handleDelete(id: string) {
     try {
       await deleteLancamento(id)
@@ -150,15 +160,20 @@ export default function DreLancamentos() {
   }
 
   const resumo = useMemo(() => {
-    const receitas = itens.filter((i) => i.tipo === 'receita').reduce((s, i) => s + i.valor, 0)
-    const despesas = itens.filter((i) => i.tipo === 'despesa').reduce((s, i) => s + i.valor, 0)
+    const receitas = itens
+      .filter((i) => i?.tipo === 'receita')
+      .reduce((s, i) => s + (Number(i.valor) || 0), 0)
+    const despesas = itens
+      .filter((i) => i?.tipo === 'despesa')
+      .reduce((s, i) => s + (Number(i.valor) || 0), 0)
     return { receitas, despesas, resultado: receitas - despesas }
   }, [itens])
 
   const porCategoria = useMemo(() => {
     const m = new Map<string, number>()
-    for (const i of itens.filter((x) => x.tipo === 'despesa')) {
-      m.set(i.categoria, (m.get(i.categoria) || 0) + i.valor)
+    for (const i of itens.filter((x) => x?.tipo === 'despesa')) {
+      const cat = i.categoria || 'Sem categoria'
+      m.set(cat, (m.get(cat) || 0) + (Number(i.valor) || 0))
     }
     return Array.from(m.entries()).sort((a, b) => b[1] - a[1])
   }, [itens])
@@ -187,12 +202,11 @@ export default function DreLancamentos() {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <Input
-              type="month"
+            <MonthSelect
               value={mes}
-              onChange={(e) => setMes(e.target.value)}
-              className="w-40 bg-white"
-              aria-label="Mês de referência"
+              onChange={(v) => setMes(v)}
+              className="w-44 bg-white"
+              ariaLabel="Mês de referência"
             />
             {mesFechado ? (
               <Button
@@ -292,12 +306,12 @@ export default function DreLancamentos() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="competencia">Competência (mês)</Label>
-                <Input
+                <MonthSelect
                   id="competencia"
-                  type="month"
                   value={form.competencia}
-                  onChange={(e) => setForm({ ...form, competencia: e.target.value })}
+                  onChange={(v) => setForm({ ...form, competencia: v })}
                   className="bg-white"
+                  ariaLabel="Competência do lançamento"
                 />
               </div>
               <div className="space-y-2">
@@ -421,49 +435,54 @@ export default function DreLancamentos() {
                     </TableCell>
                   </TableRow>
                 )}
-                {itens.map((item) => (
-                  <TableRow key={item.id}>
-                    <TableCell>
-                      <Badge
-                        variant="secondary"
-                        className={
-                          item.tipo === 'receita'
-                            ? 'bg-emerald-100 text-emerald-700'
-                            : 'bg-rose-100 text-rose-700'
-                        }
-                      >
-                        {item.tipo === 'receita' ? 'Receita' : 'Despesa'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-sm">{item.categoria}</TableCell>
-                    <TableCell className="text-sm">{item.descricao}</TableCell>
-                    <TableCell className="text-sm capitalize">{item.natureza}</TableCell>
-                    <TableCell className="text-sm text-right font-medium">
-                      {formatBRL(item.valor)}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleDuplicar(item)}
-                          aria-label={`Duplicar ${item.descricao} para o próximo mês`}
-                          title="Duplicar para o próximo mês"
-                        >
-                          <Copy className="w-4 h-4" aria-hidden="true" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleDelete(item.id)}
-                          aria-label={`Excluir ${item.descricao}`}
-                        >
-                          <Trash2 className="w-4 h-4 text-destructive" aria-hidden="true" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {itens
+                  .filter((i) => i?.id)
+                  .map((raw) => {
+                    const item = safeItem(raw)
+                    return (
+                      <TableRow key={item.id}>
+                        <TableCell>
+                          <Badge
+                            variant="secondary"
+                            className={
+                              item.tipo === 'receita'
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : 'bg-rose-100 text-rose-700'
+                            }
+                          >
+                            {item.tipo === 'receita' ? 'Receita' : 'Despesa'}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-sm">{item.categoria}</TableCell>
+                        <TableCell className="text-sm">{item.descricao}</TableCell>
+                        <TableCell className="text-sm capitalize">{item.natureza}</TableCell>
+                        <TableCell className="text-sm text-right font-medium">
+                          {formatBRL(item.valor)}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex justify-end gap-1">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleDuplicar(item)}
+                              aria-label={`Duplicar ${item.descricao} para o próximo mês`}
+                              title="Duplicar para o próximo mês"
+                            >
+                              <Copy className="w-4 h-4" aria-hidden="true" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleDelete(item.id)}
+                              aria-label={`Excluir ${item.descricao}`}
+                            >
+                              <Trash2 className="w-4 h-4 text-destructive" aria-hidden="true" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
               </TableBody>
             </Table>
           </CardContent>
