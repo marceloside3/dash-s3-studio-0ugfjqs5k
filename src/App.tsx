@@ -9,7 +9,11 @@ import ErrorBoundary from '@/components/ErrorBoundary'
 import Index from '@/pages/Index'
 import TeamAllocation from '@/pages/TeamAllocation'
 import Login from '@/pages/Login'
+import Home from '@/pages/Home'
 import NotFound from '@/pages/NotFound'
+import DreGerencial from '@/pages/DreGerencial'
+import DreLancamentos from '@/pages/DreLancamentos'
+import DreAcessos from '@/pages/DreAcessos'
 
 const App = () => (
   <BrowserRouter>
@@ -29,7 +33,32 @@ const App = () => (
               </ProtectedRoute>
             }
           >
-            <Route path="/" element={<Index />} />
+            <Route path="/" element={<Home />} />
+            <Route path="/painel" element={<Index />} />
+            <Route
+              path="/dre"
+              element={
+                <ErrorBoundary>
+                  <DreGerencial />
+                </ErrorBoundary>
+              }
+            />
+            <Route
+              path="/dre/lancamentos"
+              element={
+                <ErrorBoundary>
+                  <DreLancamentos />
+                </ErrorBoundary>
+              }
+            />
+            <Route
+              path="/dre/acessos"
+              element={
+                <ErrorBoundary>
+                  <DreAcessos />
+                </ErrorBoundary>
+              }
+            />
             <Route
               path="/alocacao-do-time"
               element={

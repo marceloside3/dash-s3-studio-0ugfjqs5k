@@ -2,11 +2,22 @@ import React, { createContext, useContext, useEffect, useState } from 'react'
 import type { AuthRecord } from 'pocketbase'
 import pb from '@/lib/pocketbase/client'
 
+export type DreRole = 'mari' | 'vitor' | 'lucas'
+
+export interface DreUser {
+  username: string
+  name: string
+  role: DreRole
+  access: 'dre_gastos' | 'dre_full' | 'super_admin'
+}
+
 interface AuthContextType {
   user: AuthRecord | null
   token: string | null
+  dre: DreUser | null
   loading: boolean
   loginWithPassword: (password: string) => Promise<void>
+  loginWithDreAccount: (username: string, password: string) => Promise<void>
   logout: () => void
 }
 
@@ -15,21 +26,38 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined)
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthRecord | null>(pb.authStore.record)
   const [token, setToken] = useState<string | null>(pb.authStore.token)
+  const [dre, setDre] = useState<DreUser | null>(null)
   const [loading, setLoading] = useState(true)
+
+  const toDreUser = (rec: AuthRecord | null): DreUser | null => {
+    if (!rec || rec.collectionName !== 'dre_users') return null
+    const access = String(rec.get?.('access') ?? '') as DreUser['access']
+    if (access !== 'dre_gastos' && access !== 'dre_full' && access !== 'super_admin') return null
+    return {
+      username: String(rec.get?.('username') ?? rec.email ?? ''),
+      name: String(rec.get?.('name') ?? ''),
+      role: String(rec.get?.('role') ?? 'vitor') as DreRole,
+      access,
+    }
+  }
 
   useEffect(() => {
     if (pb.authStore.isValid && pb.authStore.token) {
-      setUser(pb.authStore.record)
+      const rec = pb.authStore.record
+      setUser(rec)
       setToken(pb.authStore.token)
+      setDre(toDreUser(rec))
     } else {
       setUser(null)
       setToken(null)
+      setDre(null)
     }
     setLoading(false)
 
     const unsub = pb.authStore.onChange((newToken, newRecord) => {
       setToken(newToken)
       setUser(newRecord)
+      setDre(toDreUser(newRecord))
     })
 
     return () => {
@@ -52,14 +80,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setToken(res.token)
   }
 
+  const loginWithDreAccount = async (username: string, password: string) => {
+    const res = await pb.send('/backend/v1/dre/login', {
+      method: 'POST',
+      body: { username, password },
+    })
+
+    if (!res || !res.token) {
+      throw new Error(res?.error || 'Usuário ou senha incorretos')
+    }
+
+    pb.authStore.save(res.token, res.record)
+    setUser(res.record)
+    setToken(res.token)
+  }
+
   const logout = () => {
     pb.authStore.clear()
     setUser(null)
     setToken(null)
+    setDre(null)
   }
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, loginWithPassword, logout }}>
+    <AuthContext.Provider
+      value={{ user, token, dre, loading, loginWithPassword, loginWithDreAccount, logout }}
+    >
       {children}
     </AuthContext.Provider>
   )

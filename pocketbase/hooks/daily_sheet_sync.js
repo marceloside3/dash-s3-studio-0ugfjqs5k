@@ -484,9 +484,78 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
     let sheetCostTotal = 0
     let sheetEbitdaTotal = 0
     let sheetCostFromBanner = 0
-    // Custo fixo (E23 da aba "Equipe & Custo-Hora") — lido do banner,
-    // linha logo abaixo do CUSTO EQUIPE + FIXO: "Folha R$ 53,8k + Fixo R$ 4,0k".
+    // Custo fixo (E23 da aba "Equipe & Custo-Hora").
     let sheetFixedCost = 0
+    // REGRA OFICIAL do dono (bug C5): Folha = célula E19 e Custo fixo = E23
+    // da aba "Equipe & Custo-Hora"; o Custo Operacional Total (C5 da aba
+    // "Dashboard Executivo") = E19 + E23. Lê as duas células DIRETO da aba —
+    // nunca da resolução de rótulos do banner (que pegava o faturamento).
+    let folhaE19 = 0
+    let fixoE23 = 0
+    try {
+      const costTabCandidates = [
+        'Equipe & Custo-Hora',
+        'Equipe & Custo Hora',
+        'Equipe e Custo-Hora',
+        'Equipe e Custo Hora',
+        'Equipe  Custo-Hora',
+      ]
+      let costCsv = null
+      for (let i = 0; i < costTabCandidates.length; i++) {
+        try {
+          const rCost = $http.send({
+            url:
+              'https://docs.google.com/spreadsheets/d/1sF4Q2HmFtfhdHPw1qXv0HjcZDouNJTE4/gviz/tq?tqx=out:csv&headers=0&sheet=' +
+              encodeURIComponent(costTabCandidates[i]) +
+              '&sid=' +
+              Math.floor(Date.now() / 60000),
+            method: 'GET',
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (compatible; Side3DashboardSync/1.0)',
+              'Cache-Control': 'no-cache, no-store, must-revalidate',
+            },
+            timeout: 25,
+          })
+          if (rCost.statusCode === 200 && rCost.raw && String(rCost.raw).length > 20) {
+            costCsv = String(rCost.raw)
+            console.log('[CostSync] Aba correspondente: "' + costTabCandidates[i] + '"')
+            break
+          }
+          console.log(
+            '[CostSync] Aba "' + costTabCandidates[i] + '" retornou status ' + rCost.statusCode,
+          )
+        } catch (cErr) {
+          console.log('[CostSync] Erro ao buscar aba "' + costTabCandidates[i] + '":', cErr)
+        }
+      }
+      if (costCsv) {
+        const costRows = parseCSVRows2(costCsv)
+        // Primeiro por RÓTULO da linha (folha / total equipe / fixo), depois
+        // por POSIÇÃO (E19 = linha 19, E23 = linha 23; coluna E = índice 4).
+        for (let r = 0; r < costRows.length; r++) {
+          const lineTxt = normalizeHeader2((costRows[r] || []).join(' '))
+          if (lineTxt.indexOf('folha') !== -1 || lineTxt.indexOf('total equipe') !== -1) {
+            const v = parseNum2(String((costRows[r] || [])[4] ?? '').trim())
+            if (v > 1000 && v < 300000) folhaE19 = v
+          }
+          if (lineTxt.indexOf('fixo') !== -1) {
+            const v = parseNum2(String((costRows[r] || [])[4] ?? '').trim())
+            if (v > 0 && v < 30000) fixoE23 = v
+          }
+        }
+        if (!(folhaE19 > 0)) {
+          folhaE19 = parseNum2(String((costRows[18] || [])[4] ?? '').trim())
+        }
+        if (!(fixoE23 > 0)) {
+          fixoE23 = parseNum2(String((costRows[22] || [])[4] ?? '').trim())
+        }
+        console.log('[CostSync] Folha E19=' + folhaE19 + ' | Fixo E23=' + fixoE23)
+      } else {
+        console.log('[CostSync] Aba "Equipe & Custo-Hora" não encontrada; usando fallback')
+      }
+    } catch (costErr) {
+      console.log('[CostSync] Erro ao ler E19/E23:', costErr)
+    }
 
     for (let r = 0; r < rows.length; r++) {
       const line = rows[r]
@@ -521,27 +590,41 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
             const v = (line[c] || '').trim()
             if (!v || v === 'R$' || v === '%') continue
 
+            // Resolução DETERMINÍSTICA do rótulo (bug do custo = faturamento):
+            // procura um rótulo com palavra-chave CONHECIDA do banner nas
+            // linhas r-1/r-2 e colunas c, c-1, c-2 — nunca aceita o primeiro
+            // texto não-vazio (isso fazia o custo cair na célula de
+            // faturamento e gravar 119.432 como custo).
             let labelFound = ''
             for (let rowBack = 1; rowBack <= 2; rowBack++) {
-              if (r - rowBack >= 0) {
-                const checkRow = rows[r - rowBack]
-                for (let colOffset = 0; colOffset <= 1; colOffset++) {
-                  const targetCol = c - colOffset
-                  if (targetCol >= 0 && checkRow[targetCol]) {
-                    const candidate = normalizeHeader2(checkRow[targetCol])
-                    if (candidate.length > 2) {
-                      labelFound = candidate
-                      break
-                    }
-                  }
+              if (r - rowBack < 0) break
+              const checkRow = rows[r - rowBack]
+              for (let colOffset = 0; colOffset <= 2; colOffset++) {
+                const targetCol = c - colOffset
+                if (targetCol < 0 || !checkRow[targetCol]) continue
+                const candidate = normalizeHeader2(checkRow[targetCol])
+                if (candidate.length <= 2) continue
+                if (
+                  candidate.indexOf('faturamento') !== -1 ||
+                  candidate.indexOf('custo') !== -1 ||
+                  candidate.indexOf('ebitda') !== -1 ||
+                  candidate.indexOf('margem') !== -1 ||
+                  candidate.indexOf('ocupacao') !== -1 ||
+                  candidate.indexOf('pipeline') !== -1 ||
+                  candidate.indexOf('folha') !== -1 ||
+                  candidate.indexOf('fixo') !== -1
+                ) {
+                  labelFound = candidate
+                  break
                 }
-                if (labelFound) break
               }
+              if (labelFound) break
             }
 
             const valNum = parseNum2(v)
+            // O fixo (E23) é pequeno (~4k) — a FOLHA (E19, ~53.8k) nunca é fixo.
             if (labelFound.indexOf('folha') !== -1 && sheetFixedCost === 0) {
-              if (valNum > 0) sheetFixedCost = valNum // "Folha R$ 53,8k + Fixo R$ 4,0k" → Fixo
+              if (valNum > 0 && valNum < 20000) sheetFixedCost = valNum
             } else if (labelFound.indexOf('faturamento') !== -1) {
               if (valNum > 0) monthlyRevenue = valNum
             } else if (labelFound.indexOf('custo') !== -1) {
@@ -925,9 +1008,17 @@ cronAdd('daily_sheet_sync', '0 * * * *', () => {
     // NUNCA somar "Clientes & Faturamento" F6:F17 nem "Alocação Time" K40 —
     // isso é custo das horas alocadas, não o custo da agência. Não existe
     // mais taxa de overhead (o antigo "+6125" gravava 59.925 por engano).
-    if (!(totalCost > 1000)) {
-      totalCost = Math.round(calcSalary) + 4000 // E19 + E23
+    // (bug já ocorrido).
+    let folhaOficial = folhaE19
+    if (!(folhaOficial > 1000) || folhaOficial > 300000) {
+      folhaOficial = Math.round(calcSalary) // fallback: TOTAL EQUIPE da aba Equipe
     }
+    let fixoOficial = fixoE23
+    if (!(fixoOficial > 0) || fixoOficial >= folhaOficial || fixoOficial > 30000) {
+      fixoOficial = 4000 // fallback: E23
+    }
+    sheetFixedCost = fixoOficial
+    totalCost = Math.round((folhaOficial + fixoOficial) * 100) / 100
     // EBITDA oficial = Faturamento − Custo Operacional Total (C5), exato.
     if (monthlyRevenue > 0 && totalCost > 0) {
       ebitdaMargin = Math.round((monthlyRevenue - totalCost) * 100) / 100
@@ -1482,6 +1573,73 @@ routerAdd(
       // Custo fixo (E23 da aba "Equipe & Custo-Hora") — lido do banner,
       // linha logo abaixo do CUSTO EQUIPE + FIXO: "Folha R$ 53,8k + Fixo R$ 4,0k".
       let sheetFixedCost = 0
+      // REGRA OFICIAL do dono (bug C5): Folha = E19, Fixo = E23, direto da aba.
+      let folhaE19 = 0
+      let fixoE23 = 0
+      try {
+        const costTabCandidates = [
+          'Equipe & Custo-Hora',
+          'Equipe & Custo Hora',
+          'Equipe e Custo-Hora',
+          'Equipe e Custo Hora',
+          'Equipe  Custo-Hora',
+        ]
+        let costCsv = null
+        for (let i = 0; i < costTabCandidates.length; i++) {
+          try {
+            const rCost = $http.send({
+              url:
+                'https://docs.google.com/spreadsheets/d/1sF4Q2HmFtfhdHPw1qXv0HjcZDouNJTE4/gviz/tq?tqx=out:csv&headers=0&sheet=' +
+                encodeURIComponent(costTabCandidates[i]) +
+                '&sid=' +
+                Math.floor(Date.now() / 60000),
+              method: 'GET',
+              headers: {
+                'User-Agent': 'Mozilla/5.0 (compatible; Side3DashboardSync/1.0)',
+                'Cache-Control': 'no-cache, no-store, must-revalidate',
+              },
+              timeout: 25,
+            })
+            if (rCost.statusCode === 200 && rCost.raw && String(rCost.raw).length > 20) {
+              costCsv = String(rCost.raw)
+              console.log('[CostSync] Aba correspondente: "' + costTabCandidates[i] + '"')
+              break
+            }
+            console.log(
+              '[CostSync] Aba "' + costTabCandidates[i] + '" retornou status ' + rCost.statusCode,
+            )
+          } catch (cErr) {
+            console.log('[CostSync] Erro ao buscar aba "' + costTabCandidates[i] + '":', cErr)
+          }
+        }
+        if (costCsv) {
+          const costRows = parseCSVRows2(costCsv)
+          // Primeiro por RÓTULO da linha (folha / total equipe / fixo), depois
+          // por POSIÇÃO (E19 = linha 19, E23 = linha 23; coluna E = índice 4).
+          for (let r = 0; r < costRows.length; r++) {
+            const lineTxt = normalizeHeader2((costRows[r] || []).join(' '))
+            if (lineTxt.indexOf('folha') !== -1 || lineTxt.indexOf('total equipe') !== -1) {
+              const v = parseNum2(String((costRows[r] || [])[4] ?? '').trim())
+              if (v > 1000 && v < 300000) folhaE19 = v
+            }
+            if (lineTxt.indexOf('fixo') !== -1) {
+              const v = parseNum2(String((costRows[r] || [])[4] ?? '').trim())
+              if (v > 0 && v < 30000) fixoE23 = v
+            }
+          }
+          if (!(folhaE19 > 0)) {
+            folhaE19 = parseNum2(String((costRows[18] || [])[4] ?? '').trim())
+          }
+          if (!(fixoE23 > 0)) {
+            fixoE23 = parseNum2(String((costRows[22] || [])[4] ?? '').trim())
+          }
+          console.log('[CostSync] Folha E19=' + folhaE19 + ' | Fixo E23=' + fixoE23)
+        } else {
+          console.log('[CostSync] Aba "Equipe & Custo-Hora" não encontrada; usando fallback')
+        }
+      } catch (costErr) {
+        console.log('[CostSync] Erro ao ler E19/E23:', costErr)
+      }
 
       for (let r = 0; r < rows2.length; r++) {
         const line = rows2[r]
@@ -1515,27 +1673,41 @@ routerAdd(
               const v = (line[c] || '').trim()
               if (!v || v === 'R$' || v === '%') continue
 
+              // Resolução DETERMINÍSTICA do rótulo (bug do custo = faturamento):
+              // procura um rótulo com palavra-chave CONHECIDA do banner nas
+              // linhas r-1/r-2 e colunas c, c-1, c-2 — nunca o primeiro
+              // texto não-vazio (isso fazia o custo cair na célula de
+              // faturamento e gravar 119.432 como custo).
               let labelFound = ''
               for (let rowBack = 1; rowBack <= 2; rowBack++) {
-                if (r - rowBack >= 0) {
-                  const checkRow = rows2[r - rowBack]
-                  for (let colOffset = 0; colOffset <= 1; colOffset++) {
-                    const targetCol = c - colOffset
-                    if (targetCol >= 0 && checkRow[targetCol]) {
-                      const candidate = normalizeHeader2(checkRow[targetCol])
-                      if (candidate.length > 2) {
-                        labelFound = candidate
-                        break
-                      }
-                    }
+                if (r - rowBack < 0) break
+                const checkRow = rows2[r - rowBack]
+                for (let colOffset = 0; colOffset <= 2; colOffset++) {
+                  const targetCol = c - colOffset
+                  if (targetCol < 0 || !checkRow[targetCol]) continue
+                  const candidate = normalizeHeader2(checkRow[targetCol])
+                  if (candidate.length <= 2) continue
+                  if (
+                    candidate.indexOf('faturamento') !== -1 ||
+                    candidate.indexOf('custo') !== -1 ||
+                    candidate.indexOf('ebitda') !== -1 ||
+                    candidate.indexOf('margem') !== -1 ||
+                    candidate.indexOf('ocupacao') !== -1 ||
+                    candidate.indexOf('pipeline') !== -1 ||
+                    candidate.indexOf('folha') !== -1 ||
+                    candidate.indexOf('fixo') !== -1
+                  ) {
+                    labelFound = candidate
+                    break
                   }
-                  if (labelFound) break
                 }
+                if (labelFound) break
               }
 
               const valNum = parseNum2(v)
+              // O fixo (E23) é pequeno (~4k) — a FOLHA (E19, ~53.8k) nunca é fixo.
               if (labelFound.indexOf('folha') !== -1 && sheetFixedCost === 0) {
-                if (valNum > 0) sheetFixedCost = valNum // "Folha R$ 53,8k + Fixo R$ 4,0k" → Fixo
+                if (valNum > 0 && valNum < 20000) sheetFixedCost = valNum
               } else if (labelFound.indexOf('faturamento') !== -1) {
                 if (valNum > 0) monthlyRevenue = valNum
               } else if (labelFound.indexOf('custo') !== -1) {
@@ -1910,15 +2082,21 @@ routerAdd(
       // recalculamos somando clientes (evita dupla contagem com Side3 Studio).
       if (sheetRevenueTotal > 0) monthlyRevenue = sheetRevenueTotal
       // REGRA OFICIAL (definida pelo usuário): o Custo Operacional Total da
-      // agência é a célula C5 da aba "Dashboard Executivo" (banner
-      // "CUSTO EQUIPE + FIXO"), já lido do banner acima. Fallback: Folha (E19,
-      // TOTAL EQUIPE = soma dos salários da equipe) + Custo fixo (E23 = 4.000).
-      // NUNCA somar "Clientes & Faturamento" F6:F17 nem "Alocação Time" K40 —
-      // isso é custo das horas alocadas, não o custo da agência. Não existe
-      // mais taxa de overhead (o antigo "+6125" gravava 59.925 por engano).
-      if (!(totalCost > 1000)) {
-        totalCost = Math.round(calcSalary) + 4000 // E19 + E23
+      // agência = Folha (E19) + Custo fixo (E23), lidos DIRETO da aba
+      // "Equipe & Custo-Hora" acima. NUNCA somar "Clientes & Faturamento"
+      // F6:F17 nem "Alocação Time" K40 — isso é custo das horas alocadas,
+      // não o custo da agência. Não existe mais taxa de overhead.
+      // GUARDA FINAL: o custo total NUNCA é o valor do faturamento.
+      let folhaOficial = folhaE19
+      if (!(folhaOficial > 1000) || folhaOficial > 300000) {
+        folhaOficial = Math.round(calcSalary) // fallback: TOTAL EQUIPE da aba Equipe
       }
+      let fixoOficial = fixoE23
+      if (!(fixoOficial > 0) || fixoOficial >= folhaOficial || fixoOficial > 30000) {
+        fixoOficial = 4000 // fallback: E23
+      }
+      sheetFixedCost = fixoOficial
+      totalCost = Math.round((folhaOficial + fixoOficial) * 100) / 100
       // EBITDA oficial = Faturamento − Custo Operacional Total (C5), exato.
       if (monthlyRevenue > 0 && totalCost > 0) {
         ebitdaMargin = Math.round((monthlyRevenue - totalCost) * 100) / 100
