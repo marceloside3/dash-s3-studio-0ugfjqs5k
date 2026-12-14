@@ -59,6 +59,7 @@ export default function DreLancamentos() {
     descricao: '',
     valor: '',
     natureza: 'recorrente' as 'recorrente' | 'variavel',
+    competencia: mesAtual(),
   })
 
   const [fechados, setFechados] = useState<string[]>([])
@@ -82,11 +83,16 @@ export default function DreLancamentos() {
   }, [mes])
 
   const mesFechado = fechados.includes(mes)
+  const competenciaFechada = fechados.includes(form.competencia)
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (mesFechado) {
-      toast({ title: 'Mês fechado — reabra para lançar', variant: 'destructive' })
+    const competencia = form.competencia || mes
+    if (fechados.includes(competencia)) {
+      toast({
+        title: 'Mês da competência está fechado — reabra para lançar',
+        variant: 'destructive',
+      })
       return
     }
     const valorNum = Number(form.valor.replace(/\./g, '').replace(',', '.'))
@@ -105,11 +111,17 @@ export default function DreLancamentos() {
         categoria: form.categoria,
         descricao: form.descricao,
         valor: valorNum,
-        mes,
+        mes: competencia,
         natureza: form.natureza,
       })
-      setForm({ ...form, descricao: '', valor: '' })
-      await load()
+      // Ao salvar, a listagem passa a mostrar o mês da competência escolhida,
+      // para o lançamento aparecer imediatamente onde foi atribuído.
+      setForm({ ...form, descricao: '', valor: '', competencia })
+      if (competencia !== mes) {
+        setMes(competencia)
+      } else {
+        await load()
+      }
       toast({ title: 'Lançamento registrado' })
     } catch {
       toast({ title: 'Erro ao lançar', variant: 'destructive' })
@@ -220,11 +232,12 @@ export default function DreLancamentos() {
         <Card className="border-none shadow-lg shadow-rose-200/50 bg-white">
           <CardHeader>
             <CardTitle className="text-base font-bold text-[#2a2a2a]">
-              Novo lançamento {mesFechado && <Badge variant="secondary">mês fechado</Badge>}
+              Novo lançamento{' '}
+              {competenciaFechada && <Badge variant="secondary">competência fechada</Badge>}
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleSubmit} className="grid md:grid-cols-5 gap-4 items-end">
+            <form onSubmit={handleSubmit} className="grid md:grid-cols-6 gap-4 items-end">
               <div className="space-y-2">
                 <Label htmlFor="tipo">Tipo</Label>
                 <Select
@@ -278,6 +291,16 @@ export default function DreLancamentos() {
                 />
               </div>
               <div className="space-y-2">
+                <Label htmlFor="competencia">Competência (mês)</Label>
+                <Input
+                  id="competencia"
+                  type="month"
+                  value={form.competencia}
+                  onChange={(e) => setForm({ ...form, competencia: e.target.value })}
+                  className="bg-white"
+                />
+              </div>
+              <div className="space-y-2">
                 <Label htmlFor="valor">Valor (R$)</Label>
                 <Input
                   id="valor"
@@ -308,7 +331,7 @@ export default function DreLancamentos() {
                 </div>
                 <Button
                   type="submit"
-                  disabled={saving || mesFechado}
+                  disabled={saving || competenciaFechada}
                   className="bg-[#ea3d83] hover:bg-[#d5306f] text-white"
                 >
                   <Plus className="w-4 h-4" aria-hidden="true" />
