@@ -64,32 +64,29 @@ export default function Index() {
 
   const loadData = useCallback(async () => {
     try {
-      // 1. Settings
-      try {
-        const settingsRes = await pb
-          .collection('dashboard_settings')
-          .getList<DashboardSettings>(1, 1)
-        if (settingsRes.items.length > 0) {
-          const s = settingsRes.items[0]
-          setSettings(s)
-          setIsDeactivated(Boolean(s.deactivated))
-        }
-      } catch (err) {
-        console.warn('Settings load warning:', err)
+      // 1+2. Settings e Metrics em paralelo — SEMPRE disparam no carregamento.
+      // (Antes, um retorno sem items deixava metrics === null e o painel
+      // exibia R$ 0 em todos os cartões financeiros.)
+      const [settingsRes, metricsRes] = await Promise.allSettled([
+        pb.collection('dashboard_settings').getList<DashboardSettings>(1, 1),
+        pb.collection('dashboard_metrics').getList<DashboardMetrics>(1, 1, {
+          sort: '-created',
+          filter: 'synced_at != ""',
+        }),
+      ])
+
+      if (settingsRes.status === 'fulfilled' && settingsRes.value.items.length > 0) {
+        const s = settingsRes.value.items[0]
+        setSettings(s)
+        setIsDeactivated(Boolean(s.deactivated))
+      } else if (settingsRes.status === 'rejected') {
+        console.warn('Settings load warning:', settingsRes.reason)
       }
 
-      // 2. Metrics
-      try {
-        const metricsRes = await pb
-          .collection('dashboard_metrics')
-          .getList<DashboardMetrics>(1, 1, {
-            sort: '-created',
-          })
-        if (metricsRes.items.length > 0) {
-          setMetrics(metricsRes.items[0])
-        }
-      } catch (err) {
-        console.warn('Metrics load warning:', err)
+      if (metricsRes.status === 'fulfilled' && metricsRes.value.items.length > 0) {
+        setMetrics(metricsRes.value.items[0])
+      } else if (metricsRes.status === 'rejected') {
+        console.warn('Metrics load warning:', metricsRes.reason)
       }
 
       // 3. Clients
@@ -219,7 +216,7 @@ export default function Index() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#ededed]">
+      <div className="min-h-dvh flex items-center justify-center bg-[#ededed]">
         <div className="flex flex-col items-center gap-3">
           <div className="w-8 h-8 rounded-full border-2 border-[#ea3d83] border-t-transparent animate-spin" />
           <span className="text-xs font-semibold tracking-wider text-[#5a5a5a] uppercase">
@@ -231,7 +228,7 @@ export default function Index() {
   }
 
   return (
-    <div className="min-h-screen bg-[#ededed] pb-[60px]">
+    <div className="min-h-dvh bg-[#ededed] pb-[60px]">
       <div className="max-w-[1320px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* TOP HEADER */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">

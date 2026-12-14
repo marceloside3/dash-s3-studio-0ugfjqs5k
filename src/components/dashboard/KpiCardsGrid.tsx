@@ -6,8 +6,8 @@ interface KpiCardsGridProps {
   team?: TeamOccupation[]
 }
 
-const formatCurrency = (val: number | undefined) => {
-  if (val === undefined || isNaN(val)) return 'R$ 0'
+const formatCurrency = (val: number | undefined | null) => {
+  if (val === undefined || val === null || isNaN(val)) return '—'
   return 'R$ ' + Math.round(val).toLocaleString('pt-BR')
 }
 
@@ -29,10 +29,13 @@ const formatPct = (val: number | null) => {
 }
 
 export function KpiCardsGrid({ metrics, team = [] }: KpiCardsGridProps) {
-  const monthlyRevenue = metrics?.monthly_revenue || 0
-  const totalCost = metrics?.total_cost || 0
-  const ebitdaMargin = metrics?.ebitda_margin || 0
-  const netMarginValue = metrics?.net_margin_value || 0
+  // Sem metrics carregadas do banco, os cartões mostram "—" (estado de
+  // carregamento/sem dados) — nunca zeros ou números de fallback que
+  // pareçam dados reais.
+  const monthlyRevenue = metrics ? (metrics.monthly_revenue ?? 0) : null
+  const totalCost = metrics ? (metrics.total_cost ?? 0) : null
+  const ebitdaMargin = metrics ? (metrics.ebitda_margin ?? 0) : null
+  const netMarginValue = metrics ? (metrics.net_margin_value ?? 0) : null
 
   // REGRA OFICIAL: folha (E19) e custo fixo (E23) vêm gravados no banco pelo
   // sync (payroll_cost / fixed_cost) — são células da planilha, não somas
@@ -45,10 +48,10 @@ export function KpiCardsGrid({ metrics, team = [] }: KpiCardsGridProps) {
     return sum + (m.salary || 0)
   }, 0)
   const payroll = payrollFromDb > 0 ? payrollFromDb : payrollFromTeam
-  const fixedCost =
-    fixedFromDb > 0 ? fixedFromDb : totalCost > 0 ? Math.max(totalCost - payroll, 0) : 0
+  const costNum = typeof totalCost === 'number' ? totalCost : 0
+  const fixedCost = fixedFromDb > 0 ? fixedFromDb : costNum > 0 ? Math.max(costNum - payroll, 0) : 0
 
-  const hasCostBreakdown = !!metrics && payroll > 0 && totalCost > 0
+  const hasCostBreakdown = !!metrics && payroll > 0 && costNum > 0
   const costSubtitle = hasCostBreakdown
     ? fixedCost > 0
       ? `Folha ${formatCompact(payroll)} + Fixo ${formatCompact(fixedCost)}`
@@ -56,14 +59,16 @@ export function KpiCardsGrid({ metrics, team = [] }: KpiCardsGridProps) {
     : null
 
   // Percentuais sempre recalculados dos dados atuais
-  const ebitdaPct = monthlyRevenue > 0 ? (ebitdaMargin / monthlyRevenue) * 100 : null
-  const netPct = monthlyRevenue > 0 ? (netMarginValue / monthlyRevenue) * 100 : null
-  const hoursAllocated = metrics ? metrics.team_hours_allocated : 669
-  const hoursCapacity = metrics ? metrics.team_hours_capacity : 1312
-  const occupationPct = metrics ? metrics.team_occupation_pct : 51.0
-  const weightedPipeline = metrics?.weighted_pipeline || 0
-  const pipelineTotal = metrics?.pipeline_total_value || 0
-  const activeContracts = metrics?.active_contracts_count || 0
+  const ebitdaPct =
+    monthlyRevenue && ebitdaMargin !== null ? (ebitdaMargin / monthlyRevenue) * 100 : null
+  const netPct =
+    monthlyRevenue && netMarginValue !== null ? (netMarginValue / monthlyRevenue) * 100 : null
+  const hoursAllocated = metrics ? metrics.team_hours_allocated : null
+  const hoursCapacity = metrics ? metrics.team_hours_capacity : null
+  const occupationPct = metrics ? metrics.team_occupation_pct : null
+  const weightedPipeline = metrics ? (metrics.weighted_pipeline ?? 0) : null
+  const pipelineTotal = metrics ? (metrics.pipeline_total_value ?? 0) : null
+  const activeContracts = metrics ? (metrics.active_contracts_count ?? 0) : null
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-[10px] mb-[30px]">
@@ -76,7 +81,7 @@ export function KpiCardsGrid({ metrics, team = [] }: KpiCardsGridProps) {
           {formatCurrency(monthlyRevenue)}
         </div>
         <div className="text-[11px] text-[#5a5a5a] font-medium">
-          {activeContracts} contratos ativos vigentes
+          {activeContracts === null ? '—' : `${activeContracts} contratos ativos vigentes`}
         </div>
       </div>
 
@@ -88,7 +93,9 @@ export function KpiCardsGrid({ metrics, team = [] }: KpiCardsGridProps) {
         <div className="text-[22px] font-extrabold tracking-[-0.02em] text-[#000000] mb-1">
           {formatCurrency(totalCost)}
         </div>
-        <div className="text-[11px] text-[#5a5a5a] font-medium">{costSubtitle || '\u00A0'}</div>
+        <div className="text-[11px] text-[#5a5a5a] font-medium">
+          {costSubtitle || (metrics ? '\u00A0' : 'Carregando…')}
+        </div>
       </div>
 
       {/* Card 3: Margem Operacional / EBITDA (Highlighted) */}
@@ -113,7 +120,11 @@ export function KpiCardsGrid({ metrics, team = [] }: KpiCardsGridProps) {
           {formatCurrency(netMarginValue)}
         </div>
         <div className="text-[11px] text-[#5a5a5a] font-medium">
-          {netPct !== null ? `~${formatPct(netPct)}% após impostos` : '\u00A0'}
+          {netPct !== null
+            ? `~${formatPct(netPct)}% após impostos`
+            : metrics
+              ? '\u00A0'
+              : 'Carregando…'}
         </div>
       </div>
 
@@ -123,13 +134,20 @@ export function KpiCardsGrid({ metrics, team = [] }: KpiCardsGridProps) {
           Ocupação da Equipe
         </div>
         <div className="text-[22px] font-extrabold tracking-[-0.02em] text-[#000000] mb-1">
-          {Math.round(hoursAllocated)}h{' '}
-          <span className="text-[14px] text-[#8a8a8a] font-medium">
-            / {Math.round(hoursCapacity)}h
-          </span>
+          {hoursAllocated === null || hoursCapacity === null
+            ? '—'
+            : `${Math.round(hoursAllocated)}h`}
+          {hoursCapacity !== null && (
+            <span className="text-[14px] text-[#8a8a8a] font-medium">
+              {' '}
+              / {Math.round(hoursCapacity)}h
+            </span>
+          )}
         </div>
         <div className="text-[11px] text-[#5a5a5a] font-medium">
-          {occupationPct.toFixed(1).replace('.', ',')}% de taxa de utilização real
+          {occupationPct === null
+            ? 'Carregando ocupação…'
+            : `${occupationPct.toFixed(1).replace('.', ',')}% de taxa de utilização real`}
         </div>
       </div>
 
@@ -144,7 +162,9 @@ export function KpiCardsGrid({ metrics, team = [] }: KpiCardsGridProps) {
         </div>
         <div className="text-[11px] text-[#5a5a5a] font-medium">
           Valor Previsto Real:{' '}
-          <strong className="text-black font-bold">{formatCurrency(pipelineTotal)}</strong>
+          <strong className="text-black font-bold">
+            {pipelineTotal === null ? '—' : formatCurrency(pipelineTotal)}
+          </strong>
         </div>
       </div>
     </div>
