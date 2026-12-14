@@ -30,12 +30,20 @@ routerUse((e) => {
     return
   }
 
+  // O JS SDK do PocketBase envia "Authorization: <token>" SEM o prefixo
+  // "Bearer " (Client.ts: Authorization: this.authStore.token). O PocketBase
+  // nativo aceita os dois formatos, então a ponte também precisa aceitar:
+  // "Bearer <jwt>" e "<jwt>" cru. Sem isso, TODA requisição do SDK com o JWT
+  // do DRE caia aqui como convidado e as coleções respondiam 200 com items
+  // vazio — o painel zerado.
   const header = String(e.request.header.get('Authorization') || '')
-  if (header.indexOf('Bearer ') !== 0) {
-    e.next()
-    return
+  let raw = ''
+  if (header.indexOf('Bearer ') === 0) {
+    raw = header.slice(7).trim()
+  } else if (header && header.indexOf(' ') === -1) {
+    // token cru (formato do JS SDK)
+    raw = header.trim()
   }
-  const raw = header.slice(7).trim()
   if (!raw) {
     e.next()
     return

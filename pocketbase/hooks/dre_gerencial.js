@@ -83,7 +83,10 @@ routerAdd('GET', '/backend/v1/dre/usuarios', (e) => {
   function validaSessao(papelMinimo) {
     const DRE_JWT_SECRET = $os.getenv('DRE_JWT_SECRET') || 'side3-dre-gerencial-v1'
     const header = String(e.request.header.get('Authorization') || '')
-    const raw = header.startsWith('Bearer ') ? header.slice(7) : ''
+    // O JS SDK do PocketBase envia "Authorization: <token>" cru (sem "Bearer "):
+    // aceitar ambos os formatos, senão a sessão válida é rejeitada como 403.
+    const t = header.trim()
+    const raw = t.startsWith('Bearer ') ? t.slice(7).trim() : t.indexOf(' ') === -1 ? t : ''
     if (!raw) return null
     try {
       const payload = $security.parseJWT(raw, DRE_JWT_SECRET)
@@ -118,7 +121,9 @@ routerAdd('POST', '/backend/v1/dre/usuarios', (e) => {
   function validaSessao(papelMinimo) {
     const DRE_JWT_SECRET = $os.getenv('DRE_JWT_SECRET') || 'side3-dre-gerencial-v1'
     const header = String(e.request.header.get('Authorization') || '')
-    const raw = header.startsWith('Bearer ') ? header.slice(7) : ''
+    // Formato do SDK: token cru OU "Bearer <token>" — aceitar ambos.
+    const t = header.trim()
+    const raw = t.startsWith('Bearer ') ? t.slice(7).trim() : t.indexOf(' ') === -1 ? t : ''
     if (!raw) return null
     try {
       const payload = $security.parseJWT(raw, DRE_JWT_SECRET)
@@ -176,7 +181,9 @@ routerAdd('PATCH', '/backend/v1/dre/usuarios/{id}', (e) => {
   function validaSessao(papelMinimo) {
     const DRE_JWT_SECRET = $os.getenv('DRE_JWT_SECRET') || 'side3-dre-gerencial-v1'
     const header = String(e.request.header.get('Authorization') || '')
-    const raw = header.startsWith('Bearer ') ? header.slice(7) : ''
+    // Formato do SDK: token cru OU "Bearer <token>" — aceitar ambos.
+    const t = header.trim()
+    const raw = t.startsWith('Bearer ') ? t.slice(7).trim() : t.indexOf(' ') === -1 ? t : ''
     if (!raw) return null
     try {
       const payload = $security.parseJWT(raw, DRE_JWT_SECRET)
@@ -223,7 +230,9 @@ routerAdd('DELETE', '/backend/v1/dre/usuarios/{id}', (e) => {
   function validaSessao(papelMinimo) {
     const DRE_JWT_SECRET = $os.getenv('DRE_JWT_SECRET') || 'side3-dre-gerencial-v1'
     const header = String(e.request.header.get('Authorization') || '')
-    const raw = header.startsWith('Bearer ') ? header.slice(7) : ''
+    // Formato do SDK: token cru OU "Bearer <token>" — aceitar ambos.
+    const t = header.trim()
+    const raw = t.startsWith('Bearer ') ? t.slice(7).trim() : t.indexOf(' ') === -1 ? t : ''
     if (!raw) return null
     try {
       const payload = $security.parseJWT(raw, DRE_JWT_SECRET)
@@ -255,7 +264,9 @@ routerAdd('GET', '/backend/v1/dre/sugestoes', (e) => {
   function validaSessao(papelMinimo) {
     const DRE_JWT_SECRET = $os.getenv('DRE_JWT_SECRET') || 'side3-dre-gerencial-v1'
     const header = String(e.request.header.get('Authorization') || '')
-    const raw = header.startsWith('Bearer ') ? header.slice(7) : ''
+    // Formato do SDK: token cru OU "Bearer <token>" — aceitar ambos.
+    const t = header.trim()
+    const raw = t.startsWith('Bearer ') ? t.slice(7).trim() : t.indexOf(' ') === -1 ? t : ''
     if (!raw) return null
     try {
       const payload = $security.parseJWT(raw, DRE_JWT_SECRET)

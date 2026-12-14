@@ -2172,7 +2172,27 @@ routerAdd(
       return e.json(500, { error: 'Erro durante sincronização: ' + String(err) })
     }
   },
-  $apis.requireAuth(),
+  // Sessão individual do DRE (JWT próprio, sub = dre_usuarios). O
+  // $apis.requireAuth() nativo não reconhece esse token — validação manual
+  // no formato que o JS SDK envia (token cru, sem "Bearer ").
+  (e) => {
+    const DRE_JWT_SECRET = $os.getenv('DRE_JWT_SECRET') || 'side3-dre-gerencial-v1'
+    const header = String(e.request.header.get('Authorization') || '')
+    const t = header.trim()
+    const raw = t.startsWith('Bearer ') ? t.slice(7).trim() : t.indexOf(' ') === -1 ? t : ''
+    if (!raw) {
+      return e.json(401, { error: 'Sessão do DRE necessária' })
+    }
+    try {
+      const payload = $security.parseJWT(raw, DRE_JWT_SECRET)
+      if (!payload || !payload.sub || !payload.exp || payload.exp * 1000 < Date.now()) {
+        return e.json(401, { error: 'Sessão do DRE necessária' })
+      }
+      e.next()
+    } catch (_) {
+      return e.json(401, { error: 'Sessão do DRE necessária' })
+    }
+  },
 )
 
 // ---------------------------------------------------------------------------
