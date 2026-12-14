@@ -75,6 +75,6 @@ routerUse((e) => {
     return
   }
 
-  e.Auth = rec
+  e.auth = rec
   e.next()
 })
