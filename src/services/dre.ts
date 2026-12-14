@@ -34,10 +34,19 @@ export interface DreLoginResult {
 
 const DRE_SESSION_KEY = 'dre_session'
 
+/**
+ * Sessão salva pelo dreLogin como { token, usuario }. Aqui devolvemos SEMPRE o
+ * objeto usuario (id/nome/email/papel) — ler o wrapper inteiro fazia papel vir
+ * undefined e todo o app assumir 'financeiro' (Lucas via só "Lançar gastos").
+ */
 export function getDreSession(): DreLoginResult['usuario'] | null {
   try {
     const raw = localStorage.getItem(DRE_SESSION_KEY)
-    return raw ? (JSON.parse(raw) as DreLoginResult['usuario']) : null
+    if (!raw) return null
+    const data = JSON.parse(raw) as Partial<DreLoginResult>
+    const usuario = data?.usuario
+    if (!usuario?.id || !usuario.papel) return null
+    return usuario
   } catch {
     return null
   }
@@ -178,7 +187,11 @@ export const DESPESA_CATEGORIAS = [
 ] as const
 
 export function formatBRL(v: number): string {
-  return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  const num = Number(v)
+  return (Number.isFinite(num) ? num : 0).toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  })
 }
 
 export function mesAtual(): string {
@@ -187,7 +200,12 @@ export function mesAtual(): string {
 }
 
 export function mesLabel(mes: string): string {
-  const [y, m] = mes.split('-').map(Number)
-  const d = new Date(y, m - 1, 1)
+  const partes = String(mes || '')
+    .split('-')
+    .map(Number)
+  if (partes.length !== 2 || !partes[0] || !partes[1] || partes[1] < 1 || partes[1] > 12) {
+    return String(mes || '')
+  }
+  const d = new Date(partes[0], partes[1] - 1, 1)
   return d.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
 }
