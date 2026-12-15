@@ -201,6 +201,26 @@ export async function createLancamento(input: DreLancamentoInput): Promise<DreLa
   return normalizarLancamento(rec) as DreLancamento
 }
 
+export async function updateLancamento(
+  id: string,
+  input: DreLancamentoInput,
+): Promise<DreLancamento> {
+  const body: Record<string, unknown> = {
+    tipo: input.tipo === 'entrada' ? 'receita' : 'despesa',
+    categoria: input.categoria,
+    descricao: input.descricao,
+    valor: input.valor,
+    mes: input.mes,
+    natureza: input.tipo === 'entrada' ? 'variavel' : 'recorrente',
+  }
+  if (input.subcategoria) body.subcategoria = input.subcategoria
+  else body.subcategoria = ''
+  if (input.data) body.data = input.data
+  else body.data = ''
+  const rec = await pb.collection('dre_lancamentos').update(id, body)
+  return normalizarLancamento(rec) as DreLancamento
+}
+
 export async function deleteLancamento(id: string): Promise<void> {
   await pb.collection('dre_lancamentos').delete(id)
 }

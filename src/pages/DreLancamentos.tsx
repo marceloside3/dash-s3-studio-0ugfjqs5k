@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, Plus, Trash2, Copy, Lock, Unlock } from 'lucide-react'
+import { ArrowLeft, Plus, Trash2, Copy, Lock, Unlock, Pencil, X } from 'lucide-react'
 import {
   createLancamento,
+  updateLancamento,
   deleteLancamento,
   duplicarProximoMes,
   dreLogout,
@@ -70,6 +71,7 @@ export default function DreLancamentos() {
   })
 
   const [fechados, setFechados] = useState<string[]>([])
+  const [editandoId, setEditandoId] = useState<string | null>(null)
 
   const load = async () => {
     setLoading(true)
@@ -120,7 +122,7 @@ export default function DreLancamentos() {
     }
     setSaving(true)
     try {
-      await createLancamento({
+      const input = {
         tipo: form.tipo,
         categoria: form.categoria,
         subcategoria: form.subcategoria || undefined,
@@ -128,21 +130,91 @@ export default function DreLancamentos() {
         valor: valorNum,
         data: form.data || undefined,
         mes: competencia,
-      })
+      }
+      if (editandoId) {
+        // Edição: atualiza o lançamento existente, não cria um novo.
+        // Se o item sumiu da listagem (excluído por outro usuário), não cria um novo.
+        const aindaExiste = itens.some((i) => i?.id === editandoId)
+        if (!aindaExiste) {
+          setEditandoId(null)
+          toast({
+            title: 'Lançamento não existe mais — não foi atualizado',
+            variant: 'destructive',
+          })
+          return
+        }
+        await updateLancamento(editandoId, input)
+      } else {
+        await createLancamento(input)
+      }
       // Ao salvar, a listagem passa a mostrar o mês da competência escolhida,
       // para o lançamento aparecer imediatamente onde foi atribuído.
       setForm({ ...form, descricao: '', valor: '', competencia })
+      setEditandoId(null)
       if (competencia !== mes) {
         setMes(competencia)
       } else {
         await load()
       }
-      toast({ title: 'Lançamento registrado' })
+      toast({ title: editandoId ? 'Lançamento atualizado' : 'Lançamento registrado' })
     } catch {
-      toast({ title: 'Erro ao lançar', variant: 'destructive' })
+      toast({
+        title: editandoId ? 'Erro ao atualizar lançamento' : 'Erro ao lançar',
+        variant: 'destructive',
+      })
     } finally {
       setSaving(false)
     }
+  }
+
+  function iniciarEdicao(item: DreLancamento) {
+    if (!item?.id) return
+    // Financeiro (Mari) só edita saídas — não pode abrir receita em edição.
+    if (item.tipo === 'entrada' && !podeReceber) {
+      toast({ title: 'Financeiro edita apenas gastos', variant: 'destructive' })
+      return
+    }
+    const tipo = item.tipo === 'entrada' ? 'entrada' : 'saida'
+    // Registro legado: categoria pode não existir mais ou não aceitar esse tipo
+    // (ex. saída em receita-bruta) — resolve para a 1ª categoria válida do tipo.
+    const categoriaValida = CATEGORIAS.find(
+      (c) => c.id === item.categoria && tiposAceitos(c.id).includes(tipo),
+    )
+    const categoria =
+      categoriaValida?.id ??
+      CATEGORIAS.find((c) => tiposAceitos(c.id).includes(tipo))?.id ??
+      'despesas-administrativas'
+    setEditandoId(item.id)
+    setForm({
+      tipo,
+      categoria,
+      descricao: typeof item.descricao === 'string' ? item.descricao : '',
+      valor:
+        Number.isFinite(Number(item.valor)) && Number(item.valor) > 0
+          ? String(item.valor).replace('.', ',')
+          : '',
+      data: typeof item.data === 'string' ? item.data : '',
+      subcategoria:
+        typeof item.subcategoria === 'string' &&
+        categoriaDe(categoria)?.subcategorias?.includes(item.subcategoria)
+          ? item.subcategoria
+          : '',
+      competencia: item.mes || mes,
+    })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  function cancelarEdicao() {
+    setEditandoId(null)
+    setForm({
+      tipo: 'saida',
+      categoria: 'custo-servicos',
+      subcategoria: '',
+      descricao: '',
+      valor: '',
+      data: '',
+      competencia: mesAtual(),
+    })
   }
 
   async function handleDuplicar(item: DreLancamento) {
@@ -213,6 +285,7 @@ export default function DreLancamentos() {
               onChange={(v) => setMes(v)}
               className="w-44 bg-white"
               ariaLabel="Mês de referência"
+              extraValue={mes || undefined}
             />
             {mesFechado ? (
               <Button
@@ -252,7 +325,7 @@ export default function DreLancamentos() {
         <Card className="border-none shadow-lg shadow-rose-200/50 bg-white">
           <CardHeader>
             <CardTitle className="text-base font-bold text-[#2a2a2a]">
-              Novo lançamento{' '}
+              {editandoId ? 'Editar lançamento' : 'Novo lançamento'}{' '}
               {competenciaFechada && <Badge variant="secondary">competência fechada</Badge>}
             </CardTitle>
           </CardHeader>
@@ -345,6 +418,7 @@ export default function DreLancamentos() {
                   onChange={(v) => setForm({ ...form, competencia: v })}
                   className="bg-white"
                   ariaLabel="Competência do lançamento"
+                  extraValue={form.competencia || undefined}
                 />
               </div>
               <div className="space-y-2">
@@ -374,8 +448,27 @@ export default function DreLancamentos() {
                   disabled={saving || competenciaFechada}
                   className="bg-[#ea3d83] hover:bg-[#d5306f] text-white w-full"
                 >
-                  <Plus className="w-4 h-4" aria-hidden="true" /> Lançar
+                  {editandoId ? (
+                    <>
+                      <Pencil className="w-4 h-4" aria-hidden="true" /> Salvar alterações
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="w-4 h-4" aria-hidden="true" /> Lançar
+                    </>
+                  )}
                 </Button>
+                {editandoId && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={cancelarEdicao}
+                    disabled={saving}
+                    className="border-[#ea3d83] text-[#ea3d83]"
+                  >
+                    <X className="w-4 h-4 mr-1" aria-hidden="true" /> Cancelar
+                  </Button>
+                )}
               </div>
             </form>
           </CardContent>
@@ -487,8 +580,17 @@ export default function DreLancamentos() {
                         <Button
                           variant="ghost"
                           size="sm"
+                          onClick={() => iniciarEdicao(item)}
+                          aria-label={`Editar ${item.descricao || 'lançamento'}`}
+                          title="Editar lançamento"
+                        >
+                          <Pencil className="w-4 h-4" aria-hidden="true" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
                           onClick={() => handleDuplicar(item)}
-                          aria-label={`Duplicar ${item.descricao} para o próximo mês`}
+                          aria-label={`Duplicar ${item.descricao || 'lançamento'} para o próximo mês`}
                           title="Duplicar para o próximo mês"
                         >
                           <Copy className="w-4 h-4" aria-hidden="true" />
@@ -497,7 +599,7 @@ export default function DreLancamentos() {
                           variant="ghost"
                           size="sm"
                           onClick={() => handleDelete(item.id)}
-                          aria-label={`Excluir ${item.descricao}`}
+                          aria-label={`Excluir ${item.descricao || 'lançamento'}`}
                         >
                           <Trash2 className="w-4 h-4 text-destructive" aria-hidden="true" />
                         </Button>
