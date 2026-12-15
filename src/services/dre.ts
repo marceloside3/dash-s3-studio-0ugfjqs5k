@@ -1,6 +1,8 @@
 import pb from '@/lib/pocketbase/client'
 import {
   CATEGORIAS,
+  CATEGORIAS_POR_ID,
+  categoriaIdPorNome,
   categoriaIds,
   nomeCategoria,
   type CategoriaId,
@@ -39,6 +41,27 @@ export interface DreLancamentoInput {
  *          Ferramentas → custo-servicos | Marketing → despesas-comerciais |
  *          Operacional → despesas-administrativas | Outros → despesas-administrativas
  */
+
+/**
+ * O PocketBase armazena `categoria` como SELECT com os NOMES fixos
+ * ("Receita bruta", "Custo dos serviços prestados", …) — não com os IDs do
+ * frontend. Create/update precisam traduzir ID → nome, senão o select recusa
+ * o valor (400 "Failed to update record").
+ */
+export function categoriaParaBackend(id: CategoriaId): string {
+  return CATEGORIAS_POR_ID[id]?.nome ?? 'Outros'
+}
+
+/** Valor cru do banco (ID ou nome) → CategoriaId válido para o tipo. */
+function resolverCategoria(valor: unknown, tipo: TipoLancamento): CategoriaId {
+  if (typeof valor === 'string' && valor) {
+    if (categoriaIds().includes(valor as CategoriaId)) return valor as CategoriaId
+    const porNome = categoriaIdPorNome(valor)
+    if (porNome) return porNome
+  }
+  // Fallback seguro: 1ª categoria coerente com o tipo — nunca crash.
+  return tipo === 'entrada' ? 'receita-bruta' : 'despesas-administrativas'
+}
 
 /* ---------------------------------- Sessão --------------------------------- */
 
@@ -157,9 +180,7 @@ function normalizarLancamento(raw: unknown): DreLancamento | null {
   if (tipoRaw === 'receita' || tipoRaw === 'entrada') tipo = 'entrada'
   else if (tipoRaw === 'despesa' || tipoRaw === 'saida') tipo = 'saida'
   else return null
-  const categoria = categoriaIds().includes(r.categoria as CategoriaId)
-    ? (r.categoria as CategoriaId)
-    : 'despesas-administrativas'
+  const categoria = resolverCategoria(r.categoria, tipo)
   const valorNum = Number(r.valor)
   return {
     id,
@@ -189,7 +210,8 @@ export async function listLancamentos(mes?: string): Promise<DreLancamento[]> {
 export async function createLancamento(input: DreLancamentoInput): Promise<DreLancamento> {
   const body: Record<string, unknown> = {
     tipo: input.tipo === 'entrada' ? 'receita' : 'despesa',
-    categoria: input.categoria,
+    // O select do PocketBase guarda o NOME da categoria, não o ID do frontend.
+    categoria: categoriaParaBackend(input.categoria),
     descricao: input.descricao,
     valor: input.valor,
     mes: input.mes,
@@ -207,7 +229,9 @@ export async function updateLancamento(
 ): Promise<DreLancamento> {
   const body: Record<string, unknown> = {
     tipo: input.tipo === 'entrada' ? 'receita' : 'despesa',
-    categoria: input.categoria,
+    // O select do PocketBase guarda o NOME da categoria, não o ID do frontend —
+    // enviar o ID cru recusa o update (400 "Failed to update record").
+    categoria: categoriaParaBackend(input.categoria),
     descricao: input.descricao,
     valor: input.valor,
     mes: input.mes,

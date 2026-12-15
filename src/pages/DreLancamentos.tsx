@@ -48,6 +48,7 @@ import {
 } from '@/components/ui/table'
 import MonthSelect from '@/components/dre/MonthSelect'
 import { useToast } from '@/hooks/use-toast'
+import { getErrorMessage } from '@/lib/pocketbase/errors'
 
 export default function DreLancamentos() {
   const session = getDreSession()
@@ -120,6 +121,7 @@ export default function DreLancamentos() {
       toast({ title: 'Financeiro lança apenas gastos', variant: 'destructive' })
       return
     }
+    const eraEdicao = !!editandoId
     setSaving(true)
     try {
       const input = {
@@ -156,10 +158,11 @@ export default function DreLancamentos() {
       } else {
         await load()
       }
-      toast({ title: editandoId ? 'Lançamento atualizado' : 'Lançamento registrado' })
-    } catch {
+      toast({ title: eraEdicao ? 'Lançamento atualizado' : 'Lançamento registrado' })
+    } catch (err) {
       toast({
-        title: editandoId ? 'Erro ao atualizar lançamento' : 'Erro ao lançar',
+        title: eraEdicao ? 'Erro ao atualizar lançamento' : 'Erro ao lançar',
+        description: getErrorMessage(err),
         variant: 'destructive',
       })
     } finally {

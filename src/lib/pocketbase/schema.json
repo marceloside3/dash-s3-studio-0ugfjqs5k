@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T00:54:32.717Z",
+  "generatedAt": "2026-12-15T01:25:12.717Z",
   "collections": [
     {
       "name": "users",
@@ -712,16 +712,18 @@
         {
           "name": "categoria",
           "type": "select",
-          "required": false,
+          "required": true,
           "system": false,
           "selectValues": [
-            "Contratos mensais",
-            "Projetos avulsos",
-            "Folha",
-            "Impostos",
-            "Ferramentas",
-            "Marketing",
-            "Operacional",
+            "Receita bruta",
+            "Deduções da receita",
+            "Custo dos serviços prestados",
+            "Despesas administrativas",
+            "Despesas comerciais",
+            "Pró-labore dos sócios",
+            "Depreciação",
+            "Resultado financeiro",
+            "Distribuição de lucros e retiradas",
             "Outros"
           ]
         },
