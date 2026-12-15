@@ -1,55 +1,77 @@
 import pb from '@/lib/pocketbase/client'
+import {
+  CATEGORIAS,
+  categoriaIds,
+  nomeCategoria,
+  type CategoriaId,
+  type TipoLancamento,
+} from './dreCategorias'
 
-export type DrePapel = 'admin' | 'socio' | 'financeiro'
-
-export interface DreUsuario {
-  id: string
-  nome: string
-  email: string
-  papel: DrePapel
-  ativo: boolean
-}
+export type { CategoriaId, TipoLancamento }
 
 export interface DreLancamento {
   id: string
-  tipo: 'receita' | 'despesa'
-  categoria: string
+  tipo: TipoLancamento
+  categoria: CategoriaId
+  subcategoria?: string
   descricao: string
   valor: number
-  mes: string // "YYYY-MM"
-  natureza: 'recorrente' | 'variavel'
-  ativo: boolean
+  data?: string
+  mes: string // "YYYY-MM" — competência
+  natureza?: 'recorrente' | 'variavel'
+  criado_por?: string
   created: string
 }
 
-export interface DreSugestao {
-  cliente: string
+export interface DreLancamentoInput {
+  tipo: TipoLancamento
+  categoria: CategoriaId
+  subcategoria?: string
+  descricao: string
   valor: number
+  data?: string
+  mes: string
 }
+
+/* ---------------- Categorias legadas → novas (referência do backfill) ----------------
+ * receita: Contratos mensais | Projetos avulsos | Outros → receita-bruta
+ * despesa: Folha → custo-servicos | Impostos → deducoes-receita |
+ *          Ferramentas → custo-servicos | Marketing → despesas-comerciais |
+ *          Operacional → despesas-administrativas | Outros → despesas-administrativas
+ */
+
+/* ---------------------------------- Sessão --------------------------------- */
+
+export type DrePapel = 'admin' | 'socio' | 'financeiro'
+
+export interface DreUsuarioSessao {
+  id: string
+  nome: string
+  email: string
+  papel: 'admin' | 'socio' | 'financeiro'
+}
+
+export function getDreSession(): DreUsuarioSessao | null {
+  try {
+    const raw = localStorage.getItem('dre_session')
+    if (!raw) return null
+    const data = JSON.parse(raw) as { usuario?: DreUsuarioSessao }
+    return data?.usuario ?? null
+  } catch {
+    return null
+  }
+}
+
+export function dreLogout(): void {
+  localStorage.removeItem('dre_session')
+  pb.authStore.clear()
+}
+
+/* ---------------------------- Login e usuários ----------------------------- */
 
 export interface DreLoginResult {
   token: string
   usuario: { id: string; nome: string; email: string; papel: DrePapel }
-}
-
-const DRE_SESSION_KEY = 'dre_session'
-
-/**
- * Sessão salva pelo dreLogin como { token, usuario }. Aqui devolvemos SEMPRE o
- * objeto usuario (id/nome/email/papel) — ler o wrapper inteiro fazia papel vir
- * undefined e todo o app assumir 'financeiro' (Lucas via só "Lançar gastos").
- */
-export function getDreSession(): DreLoginResult['usuario'] | null {
-  try {
-    const raw = localStorage.getItem(DRE_SESSION_KEY)
-    if (!raw) return null
-    const data = JSON.parse(raw) as Partial<DreLoginResult>
-    const usuario = data?.usuario
-    if (!usuario?.id || !usuario.papel) return null
-    return usuario
-  } catch {
-    return null
-  }
 }
 
 export async function dreLogin(email: string, senha: string): Promise<DreLoginResult> {
@@ -61,10 +83,7 @@ export async function dreLogin(email: string, senha: string): Promise<DreLoginRe
   if (!data?.token || !data?.usuario) {
     throw new Error('Resposta de login inválida')
   }
-  localStorage.setItem(
-    DRE_SESSION_KEY,
-    JSON.stringify({ token: data.token, usuario: data.usuario }),
-  )
+  localStorage.setItem('dre_session', JSON.stringify({ token: data.token, usuario: data.usuario }))
   pb.authStore.save(data.token, {
     ...data.usuario,
     collectionId: '',
@@ -73,9 +92,12 @@ export async function dreLogin(email: string, senha: string): Promise<DreLoginRe
   return data
 }
 
-export function dreLogout() {
-  localStorage.removeItem(DRE_SESSION_KEY)
-  pb.authStore.clear()
+export interface DreUsuario {
+  id: string
+  nome: string
+  email: string
+  papel: DrePapel
+  ativo: boolean
 }
 
 export async function listDreUsuarios(): Promise<DreUsuario[]> {
@@ -105,72 +127,97 @@ export async function deleteDreUsuario(id: string): Promise<void> {
   await pb.send(`/backend/v1/dre/usuarios/${id}`, { method: 'DELETE' })
 }
 
-export async function getDreSugestoes(): Promise<DreSugestao[]> {
-  const res = (await pb.send('/backend/v1/dre/sugestoes', { method: 'GET' })) as unknown as {
-    sugestoes: DreSugestao[]
-  }
-  return res.sugestoes || []
-}
-
-export async function listLancamentos(mes?: string): Promise<DreLancamento[]> {
-  const records = await pb.collection('dre_lancamentos').getFullList({
-    sort: '-created',
-    filter: mes ? `mes = "${mes}"` : undefined,
-  })
-  return records as unknown as DreLancamento[]
-}
-
-export async function createLancamento(input: {
-  tipo: 'receita' | 'despesa'
-  categoria: string
-  descricao: string
-  valor: number
-  mes: string
-  natureza: 'recorrente' | 'variavel'
-}): Promise<DreLancamento> {
-  const rec = await pb.collection('dre_lancamentos').create(input)
-  return rec as unknown as DreLancamento
-}
-
-export async function updateLancamento(
-  id: string,
-  patch: Partial<Pick<DreLancamento, 'descricao' | 'valor' | 'categoria' | 'natureza'>>,
-): Promise<void> {
-  await pb.collection('dre_lancamentos').update(id, patch)
-}
-
-export async function deleteLancamento(id: string): Promise<void> {
-  await pb.collection('dre_lancamentos').delete(id)
-}
-
 export async function duplicarProximoMes(item: DreLancamento): Promise<DreLancamento> {
   // Registro antigo/quebrado pode chegar sem mes — não pode derrubar a página.
   if (!item?.mes || typeof item.mes !== 'string') {
     throw new Error('Lançamento sem competência (mes) — não é possível duplicar')
   }
   const [y, m] = item.mes.split('-').map(Number)
-  const next = new Date(Date.UTC(y, m, 1)) // m é 1-based aqui; Date.UTC usa 0-based
+  const next = new Date(Date.UTC(y, m, 1))
   const nextMes = `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}`
   return createLancamento({
     tipo: item.tipo,
     categoria: item.categoria,
+    subcategoria: item.subcategoria,
     descricao: item.descricao,
     valor: item.valor,
     mes: nextMes,
-    natureza: item.natureza,
   })
 }
+
+/* ------------------------------- Lançamentos ------------------------------- */
+
+function normalizarLancamento(raw: unknown): DreLancamento | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const r = raw as Record<string, unknown>
+  const id = typeof r.id === 'string' ? r.id : ''
+  if (!id) return null
+  const tipoRaw = r.tipo
+  let tipo: TipoLancamento
+  if (tipoRaw === 'receita' || tipoRaw === 'entrada') tipo = 'entrada'
+  else if (tipoRaw === 'despesa' || tipoRaw === 'saida') tipo = 'saida'
+  else return null
+  const categoria = categoriaIds().includes(r.categoria as CategoriaId)
+    ? (r.categoria as CategoriaId)
+    : 'despesas-administrativas'
+  const valorNum = Number(r.valor)
+  return {
+    id,
+    tipo,
+    categoria,
+    subcategoria: typeof r.subcategoria === 'string' ? r.subcategoria : '',
+    descricao: typeof r.descricao === 'string' ? r.descricao : '',
+    valor: Number.isFinite(valorNum) ? valorNum : 0,
+    data: typeof r.data === 'string' ? r.data : '',
+    mes: typeof r.mes === 'string' ? r.mes : '',
+    natureza: r.natureza === 'recorrente' || r.natureza === 'variavel' ? r.natureza : undefined,
+    criado_por: typeof r.criado_por === 'string' ? r.criado_por : '',
+    created: typeof r.created === 'string' ? r.created : '',
+  }
+}
+
+export async function listLancamentos(mes?: string): Promise<DreLancamento[]> {
+  const registros = await pb.collection('dre_lancamentos').getFullList({
+    sort: '-created',
+    filter: mes ? `mes = "${mes}"` : undefined,
+  })
+  return (registros as unknown as unknown[])
+    .map(normalizarLancamento)
+    .filter((x): x is DreLancamento => x !== null)
+}
+
+export async function createLancamento(input: DreLancamentoInput): Promise<DreLancamento> {
+  const body: Record<string, unknown> = {
+    tipo: input.tipo === 'entrada' ? 'receita' : 'despesa',
+    categoria: input.categoria,
+    descricao: input.descricao,
+    valor: input.valor,
+    mes: input.mes,
+    natureza: input.tipo === 'entrada' ? 'variavel' : 'recorrente',
+  }
+  if (input.subcategoria) body.subcategoria = input.subcategoria
+  if (input.data) body.data = input.data
+  const rec = await pb.collection('dre_lancamentos').create(body)
+  return normalizarLancamento(rec) as DreLancamento
+}
+
+export async function deleteLancamento(id: string): Promise<void> {
+  await pb.collection('dre_lancamentos').delete(id)
+}
+
+/* ----------------------------- Meses fechados ------------------------------ */
 
 export interface MesFechado {
   id: string
   mes: string
-  fechado_por: string
-  created: string
 }
 
 export async function listMesesFechados(): Promise<MesFechado[]> {
-  const records = await pb.collection('dre_meses_fechados').getFullList({ sort: '-mes' })
-  return records as unknown as MesFechado[]
+  const registros = await pb.collection('dre_meses_fechados').getFullList({ sort: '-mes' })
+  return (registros as unknown as Array<Record<string, unknown>>).map((r) => ({
+    id: String(r.id ?? ''),
+    mes: String(r.mes ?? ''),
+  }))
 }
 
 export async function fecharMes(mes: string): Promise<void> {
@@ -181,14 +228,7 @@ export async function reabrirMes(id: string): Promise<void> {
   await pb.collection('dre_meses_fechados').delete(id)
 }
 
-export const DESPESA_CATEGORIAS = [
-  'Folha',
-  'Impostos',
-  'Ferramentas',
-  'Marketing',
-  'Operacional',
-  'Outros',
-] as const
+/* -------------------------------- Utilidades ------------------------------- */
 
 export function formatBRL(v: number): string {
   const num = Number(v)
@@ -203,6 +243,15 @@ export function mesAtual(): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
 }
 
+export function mesAnterior(mes: string): string {
+  const [y, m] = String(mes || mesAtual())
+    .split('-')
+    .map(Number)
+  if (!y || !m) return mesAtual()
+  const d = new Date(y, m - 2, 1)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
+
 export function mesLabel(mes: string): string {
   const partes = String(mes || '')
     .split('-')
@@ -210,6 +259,168 @@ export function mesLabel(mes: string): string {
   if (partes.length !== 2 || !partes[0] || !partes[1] || partes[1] < 1 || partes[1] > 12) {
     return String(mes || '')
   }
-  const d = new Date(partes[0], partes[1] - 1, 1)
-  return d.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
+  return new Date(partes[0], partes[1] - 1, 1).toLocaleDateString('pt-BR', {
+    month: 'long',
+    year: 'numeric',
+  })
 }
+
+export function mesCurto(mes: string): string {
+  const partes = String(mes || '')
+    .split('-')
+    .map(Number)
+  if (partes.length !== 2 || !partes[0] || !partes[1] || partes[1] < 1 || partes[1] > 12) {
+    return String(mes || '')
+  }
+  return new Date(partes[0], partes[1] - 1, 1).toLocaleDateString('pt-BR', {
+    month: 'short',
+    year: '2-digit',
+  })
+}
+
+export function formatPct(v: number): string {
+  if (!Number.isFinite(v)) return '—'
+  return `${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`
+}
+
+/* ---------------------------- Agregações do DRE ---------------------------- */
+
+export interface CategoriaAgregado {
+  categoria: CategoriaId
+  nome: string
+  total: number
+  lancamentos: DreLancamento[]
+}
+
+export function agregarPorCategoria(
+  itens: DreLancamento[],
+  categorias: CategoriaId[],
+): Map<CategoriaId, CategoriaAgregado> {
+  const map = new Map<CategoriaId, CategoriaAgregado>()
+  for (const c of categorias) {
+    map.set(c, { categoria: c, nome: nomeCategoria(c), total: 0, lancamentos: [] })
+  }
+  for (const item of itens) {
+    const entry = map.get(item.categoria)
+    if (!entry) continue
+    entry.total += item.valor
+    entry.lancamentos.push(item)
+  }
+  return map
+}
+
+export interface CascataMes {
+  mes: string
+  receitaBruta: number
+  deducoes: number
+  receitaLiquida: number
+  custoServicos: number
+  lucroBruto: number
+  margemBruta: number // %
+  admin: number
+  comercial: number
+  proLabore: number
+  ebitda: number
+  margemEbitda: number // %
+  depreciacao: number
+  lucroOperacional: number
+  resultadoFinanceiro: number // sinal: + entrada, − saída
+  lucroLiquido: number
+  margemLiquida: number // %
+  distribuicaoLucros: number
+  saldoAposDistribuicao: number
+  porCategoria: Map<CategoriaId, CategoriaAgregado>
+}
+
+/** Calcula a cascata completa do DRE para os lançamentos de um mês. */
+export function calcularCascata(mes: string, itens: DreLancamento[]): CascataMes {
+  const porCategoria = agregarPorCategoria(itens, categoriaIds())
+  const get = (id: CategoriaId) => porCategoria.get(id)?.total ?? 0
+
+  const receitaBruta = get('receita-bruta')
+  const deducoes = get('deducoes-receita')
+  const receitaLiquida = receitaBruta - deducoes
+
+  const custoServicos = get('custo-servicos')
+  const lucroBruto = receitaLiquida - custoServicos
+  const margemBruta = receitaLiquida > 0 ? (lucroBruto / receitaLiquida) * 100 : 0
+
+  const admin = get('despesas-administrativas')
+  const comercial = get('despesas-comerciais')
+  const proLabore = get('pro-labore')
+
+  const ebitda = lucroBruto - admin - comercial - proLabore
+  const margemEbitda = receitaLiquida > 0 ? (ebitda / receitaLiquida) * 100 : 0
+
+  const depreciacao = get('depreciacao')
+  const lucroOperacional = ebitda - depreciacao
+
+  // Resultado financeiro: entrada soma, saída subtrai.
+  const catFin = porCategoria.get('resultado-financeiro')
+  const resultadoFinanceiro =
+    catFin?.lancamentos.reduce((s, l) => s + (l.tipo === 'entrada' ? l.valor : -l.valor), 0) ?? 0
+
+  const lucroLiquido = lucroOperacional + resultadoFinanceiro
+  const margemLiquida = receitaLiquida > 0 ? (lucroLiquido / receitaLiquida) * 100 : 0
+
+  const distribuicaoLucros = get('distribuicao-lucros')
+  const saldoAposDistribuicao = lucroLiquido - distribuicaoLucros
+
+  return {
+    mes,
+    receitaBruta,
+    deducoes,
+    receitaLiquida,
+    custoServicos,
+    lucroBruto,
+    margemBruta,
+    admin,
+    comercial,
+    proLabore,
+    ebitda,
+    margemEbitda,
+    depreciacao,
+    lucroOperacional,
+    resultadoFinanceiro,
+    lucroLiquido,
+    margemLiquida,
+    distribuicaoLucros,
+    saldoAposDistribuicao,
+    porCategoria,
+  }
+}
+
+/* ------------------------------ Variação MoM ------------------------------ */
+
+export type VariacaoDirecao = 'alta' | 'baixa' | 'estavel'
+
+export interface Variacao {
+  valorAnterior: number
+  delta: number // diferença absoluta
+  pct: number // variação percentual sobre o mês anterior
+  direcao: VariacaoDirecao
+}
+
+export function calcularVariacao(atual: number, anterior: number): Variacao {
+  const delta = atual - anterior
+  const pct = anterior !== 0 ? (delta / Math.abs(anterior)) * 100 : 0
+  const direcao: VariacaoDirecao =
+    Math.abs(delta) < 0.005 ? 'estavel' : delta > 0 ? 'alta' : 'baixa'
+  return { valorAnterior: anterior, delta, pct, direcao }
+}
+
+/* -------------------------- Geração dos meses ------------------------------ */
+
+export function mesesJanela(): string[] {
+  const now = new Date()
+  const lista: string[] = []
+  const cursor = new Date(2026, 0, 1)
+  const limite = new Date(now.getFullYear(), now.getMonth() + 12, 1)
+  while (cursor <= limite) {
+    lista.push(`${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}`)
+    cursor.setMonth(cursor.getMonth() + 1)
+  }
+  return lista
+}
+
+export const TODAS_CATEGORIAS = CATEGORIAS

@@ -2,18 +2,26 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, BookOpen, LayoutDashboard, LogOut, Users, UsersRound } from 'lucide-react'
 import {
-  DESPESA_CATEGORIAS,
+  calcularCascata,
+  calcularVariacao,
   dreLogout,
   formatBRL,
+  formatPct,
   getDreSession,
   listLancamentos,
-  listMesesFechados,
+  mesAnterior,
+  mesCurto,
+  mesLabel,
+  type CascataMes,
   type DreLancamento,
   type DrePapel,
+  type Variacao,
 } from '@/services/dre'
-import { Badge } from '@/components/ui/badge'
+import MonthSelect from '@/components/dre/MonthSelect'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
   TableBody,
@@ -22,6 +30,14 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
 import {
   Bar,
   BarChart,
@@ -33,6 +49,9 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { CascataDetalhada } from '@/components/dre/CascataDetalhada'
+import { WaterfallChart } from '@/components/dre/WaterfallChart'
+import { CompararMeses } from '@/components/dre/CompararMeses'
 
 const MESES_ABREV = [
   'Jan',
@@ -49,32 +68,60 @@ const MESES_ABREV = [
   'Dez',
 ]
 
+interface KpiComVariacao {
+  label: string
+  valor: number
+  var: Variacao
+  formato: 'moeda' | 'pct'
+}
+
+function CardKpi({ kpi }: { kpi: KpiComVariacao }) {
+  const subiu = kpi.var.direcao === 'alta'
+  const cor =
+    kpi.var.direcao === 'estavel' ? 'text-slate-500' : subiu ? 'text-emerald-600' : 'text-rose-600'
+  return (
+    <Card className="border-none shadow-lg shadow-rose-200/50 bg-white">
+      <CardHeader className="pb-1">
+        <CardTitle className="text-sm text-[#5a5a5a]">{kpi.label}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <p className="text-2xl font-bold text-[#2a2a2a]">
+          {kpi.formato === 'pct' ? formatPct(kpi.valor) : formatBRL(kpi.valor)}
+        </p>
+        <p className={`text-xs mt-1 ${cor}`}>
+          {kpi.var.direcao === 'estavel'
+            ? 'sem variação vs. mês anterior'
+            : `${subiu ? '▲' : '▼'} ${formatPct(Math.abs(kpi.var.pct))} vs. mês anterior`}
+        </p>
+      </CardContent>
+    </Card>
+  )
+}
+
 export default function DreGerencial() {
   const session = getDreSession()
   const navigate = useNavigate()
   const papel: DrePapel = session?.papel ?? 'financeiro'
   const podeVerTudo = papel === 'admin' || papel === 'socio'
 
-  const [ano, setAno] = useState(new Date().getFullYear())
+  const [mes, setMes] = useState(() => {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  })
   const [itens, setItens] = useState<DreLancamento[]>([])
-  const [fechados, setFechados] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
-
   const [erro, setErro] = useState('')
 
   useEffect(() => {
     let alive = true
     setLoading(true)
-    Promise.all([listLancamentos(), listMesesFechados()])
-      .then(([its, fech]) => {
+    listLancamentos()
+      .then((its) => {
         if (!alive) return
         setItens(its)
-        setFechados(fech.map((f) => f.mes))
         setErro('')
       })
       .catch(() => {
-        // Falha de rede/sessão expirada não pode derrubar a página —
-        // mostra mensagem e a visão anual segue com zeros.
         if (alive) setErro('Não foi possível carregar os lançamentos. Recarregue a página.')
       })
       .finally(() => {
@@ -85,65 +132,81 @@ export default function DreGerencial() {
     }
   }, [])
 
-  const anoStr = String(ano)
-
-  const porMes = useMemo(() => {
-    const map = new Map<string, { receita: number; despesa: number }>()
-    for (const i of itens) {
-      // Registros antigos/quebrados podem chegar sem mes — não podem derrubar a página.
-      if (!i?.mes || typeof i.mes !== 'string' || !i.mes.startsWith(anoStr)) continue
-      const cur = map.get(i.mes) || { receita: 0, despesa: 0 }
-      if (i.tipo === 'receita') cur.receita += i.valor
-      else cur.despesa += i.valor
-      map.set(i.mes, cur)
-    }
-    return map
-  }, [itens, anoStr])
-
-  const anual = useMemo(
+  // Cascarata do mês selecionado e do anterior (para variação MoM).
+  const cascata = useMemo(
     () =>
-      MESES_ABREV.map((label, idx) => {
-        const mesKey = `${anoStr}-${String(idx + 1).padStart(2, '0')}`
-        const d = porMes.get(mesKey) || { receita: 0, despesa: 0 }
-        return {
-          mes: mesKey,
-          label,
-          receita: d.receita,
-          despesa: d.despesa,
-          resultado: d.receita - d.despesa,
-          fechado: fechados.includes(mesKey),
-        }
-      }),
-    [porMes, fechados, anoStr],
-  )
-
-  const totaisAno = useMemo(
-    () =>
-      anual.reduce(
-        (acc, m) => ({
-          receita: acc.receita + m.receita,
-          despesa: acc.despesa + m.despesa,
-          resultado: acc.resultado + m.resultado,
-        }),
-        { receita: 0, despesa: 0, resultado: 0 },
+      calcularCascata(
+        mes,
+        itens.filter((i) => i?.mes === mes),
       ),
-    [anual],
+    [mes, itens],
+  )
+  const cascataAnterior = useMemo(
+    () =>
+      calcularCascata(
+        mesAnterior(mes),
+        itens.filter((i) => i?.mes === mesAnterior(mes)),
+      ),
+    [mes, itens],
   )
 
-  const despesasAnoPorCategoria = useMemo(() => {
-    const map = new Map<string, number>()
-    for (const i of itens) {
-      if (i.tipo !== 'despesa' || !i?.mes || !i.mes.startsWith(anoStr)) continue
-      const cat = i.categoria || 'Sem categoria'
-      map.set(cat, (map.get(cat) || 0) + (Number(i.valor) || 0))
-    }
-    return Array.from(map.entries()).sort((a, b) => b[1] - a[1])
-  }, [itens, anoStr])
+  const kpis: KpiComVariacao[] = [
+    {
+      label: 'Receita bruta',
+      valor: cascata.receitaBruta,
+      var: calcularVariacao(cascata.receitaBruta, cascataAnterior.receitaBruta),
+      formato: 'moeda',
+    },
+    {
+      label: 'EBITDA',
+      valor: cascata.ebitda,
+      var: calcularVariacao(cascata.ebitda, cascataAnterior.ebitda),
+      formato: 'moeda',
+    },
+    {
+      label: 'Lucro líquido',
+      valor: cascata.lucroLiquido,
+      var: calcularVariacao(cascata.lucroLiquido, cascataAnterior.lucroLiquido),
+      formato: 'moeda',
+    },
+    {
+      label: 'Margem líquida',
+      valor: cascata.margemLiquida,
+      var: calcularVariacao(cascata.margemLiquida, cascataAnterior.margemLiquida),
+      formato: 'pct',
+    },
+  ]
 
-  const margem = totaisAno.receita > 0 ? (totaisAno.resultado / totaisAno.receita) * 100 : 0
+  // Evolução mensal: últimos 12 meses com lançamentos (janela Jan/2026 → hoje+12).
+  const evolucao = useMemo(() => {
+    const agora = new Date()
+    const lista: { label: string; receita: number; lucro: number }[] = []
+    const cursor = new Date(2026, 0, 1)
+    const limite = new Date(agora.getFullYear(), agora.getMonth(), 1)
+    while (cursor <= limite) {
+      const key = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}`
+      const c = calcularCascata(
+        key,
+        itens.filter((i) => i?.mes === key),
+      )
+      lista.push({ label: mesCurto(key), receita: c.receitaBruta, lucro: c.lucroLiquido })
+      cursor.setMonth(cursor.getMonth() + 1)
+    }
+    return lista
+  }, [itens])
 
   if (loading) {
-    return <div className="min-h-dvh bg-[#f7ebef] p-6 text-sm text-[#5a5a5a]">Carregando…</div>
+    return (
+      <div className="min-h-dvh bg-[#f7ebef] p-6 space-y-4">
+        <Skeleton className="h-8 w-64 bg-white/60" />
+        <div className="grid md:grid-cols-4 gap-4">
+          {[0, 1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-28 bg-white/60" />
+          ))}
+        </div>
+        <Skeleton className="h-72 bg-white/60" />
+      </div>
+    )
   }
 
   if (erro) {
@@ -181,9 +244,9 @@ export default function DreGerencial() {
               </Link>
             </Button>
             <div>
-              <h1 className="text-2xl font-bold text-[#2a2a2a]">DRE Gerencial {ano}</h1>
+              <h1 className="text-2xl font-bold text-[#2a2a2a]">DRE Gerencial</h1>
               <p className="text-sm text-[#5a5a5a]">
-                100% manual — nada é sincronizado com o Google Sheets.
+                Competência: {mesLabel(mes)} — receita e despesa pelo mês em que aconteceram.
               </p>
             </div>
           </div>
@@ -191,6 +254,12 @@ export default function DreGerencial() {
             <Badge variant="secondary" className="capitalize bg-white/80">
               {session?.nome ?? 'Financeiro'} · {papel}
             </Badge>
+            <MonthSelect
+              value={mes}
+              onChange={setMes}
+              className="w-44 bg-white"
+              ariaLabel="Mês do DRE"
+            />
             {(papel === 'admin' || papel === 'socio') && (
               <Button asChild variant="outline" className="border-[#ea3d83] text-[#ea3d83]">
                 <Link to="/dre/lancamentos">
@@ -230,193 +299,85 @@ export default function DreGerencial() {
           </Button>
         )}
 
-        {/* Cards de total */}
+        {/* 4 KPIs com variação vs. mês anterior */}
         <div className="grid md:grid-cols-4 gap-4">
-          <Card className="border-none shadow-lg shadow-rose-200/50 bg-white">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm text-[#5a5a5a]">Receita do ano</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-2xl font-bold text-emerald-600">{formatBRL(totaisAno.receita)}</p>
-            </CardContent>
-          </Card>
-          <Card className="border-none shadow-lg shadow-rose-200/50 bg-white">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm text-[#5a5a5a]">Despesa do ano</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-2xl font-bold text-rose-600">{formatBRL(totaisAno.despesa)}</p>
-            </CardContent>
-          </Card>
-          <Card className="border-none shadow-lg shadow-rose-200/50 bg-white">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm text-[#5a5a5a]">Resultado do ano</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p
-                className={`text-2xl font-bold ${
-                  totaisAno.resultado >= 0 ? 'text-emerald-600' : 'text-rose-600'
-                }`}
-              >
-                {formatBRL(totaisAno.resultado)}
-              </p>
-            </CardContent>
-          </Card>
-          <Card className="border-none shadow-lg shadow-rose-200/50 bg-white">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm text-[#5a5a5a]">Margem do ano</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-2xl font-bold text-[#2a2a2a]">{margem.toFixed(1)}%</p>
-            </CardContent>
-          </Card>
+          {kpis.map((k) => (
+            <CardKpi key={k.label} kpi={k} />
+          ))}
         </div>
 
-        {/* Visão anual — 12 meses lado a lado */}
+        {/* Evolução mensal */}
         <Card className="border-none shadow-lg shadow-rose-200/50 bg-white">
           <CardHeader>
             <CardTitle className="text-base font-bold text-[#2a2a2a]">
-              Visão anual — 12 meses
+              Evolução mensal — Receita × Lucro líquido
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Mês</TableHead>
-                  <TableHead className="text-right">Receita</TableHead>
-                  <TableHead className="text-right">Despesa</TableHead>
-                  <TableHead className="text-right">Resultado</TableHead>
-                  <TableHead>Situação</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {anual.map((m) => (
-                  <TableRow key={m.mes}>
-                    <TableCell className="text-sm font-medium">{m.label}</TableCell>
-                    <TableCell className="text-sm text-right">{formatBRL(m.receita)}</TableCell>
-                    <TableCell className="text-sm text-right">{formatBRL(m.despesa)}</TableCell>
-                    <TableCell
-                      className={`text-sm text-right font-medium ${
-                        m.resultado >= 0 ? 'text-emerald-600' : 'text-rose-600'
-                      }`}
-                    >
-                      {formatBRL(m.resultado)}
-                    </TableCell>
-                    <TableCell>
-                      <Badge
-                        variant="secondary"
-                        className={
-                          m.fechado ? 'bg-slate-100 text-slate-600' : 'bg-amber-100 text-amber-700'
-                        }
-                      >
-                        {m.fechado ? 'Fechado' : 'Aberto'}
-                      </Badge>
-                    </TableCell>
-                  </TableRow>
-                ))}
-                <TableRow className="bg-[#f7ebef]/60 font-semibold">
-                  <TableCell className="text-sm">Total {ano}</TableCell>
-                  <TableCell className="text-sm text-right">
-                    {formatBRL(totaisAno.receita)}
-                  </TableCell>
-                  <TableCell className="text-sm text-right">
-                    {formatBRL(totaisAno.despesa)}
-                  </TableCell>
-                  <TableCell className="text-sm text-right">
-                    {formatBRL(totaisAno.resultado)}
-                  </TableCell>
-                  <TableCell />
-                </TableRow>
-              </TableBody>
-            </Table>
+            <div
+              className="h-72"
+              role="img"
+              aria-label="Gráfico de evolução mensal de receita e lucro líquido"
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={evolucao}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="label" tick={{ fontSize: 12 }} />
+                  <YAxis
+                    tick={{ fontSize: 12 }}
+                    tickFormatter={(v) => `${Math.round(Number(v) / 1000)}k`}
+                  />
+                  <Tooltip formatter={(v) => formatBRL(Number(v))} />
+                  <Line
+                    type="monotone"
+                    dataKey="receita"
+                    name="Receita bruta"
+                    stroke="#10b981"
+                    strokeWidth={2}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="lucro"
+                    name="Lucro líquido"
+                    stroke="#ea3d83"
+                    strokeWidth={2}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
           </CardContent>
         </Card>
 
-        {/* Gráficos de evolução */}
-        <div className="grid lg:grid-cols-2 gap-4">
-          <Card className="border-none shadow-lg shadow-rose-200/50 bg-white">
-            <CardHeader>
-              <CardTitle className="text-base font-bold text-[#2a2a2a]">
-                Evolução mensal (Receita × Despesa)
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="h-64" role="img" aria-label="Gráfico de receita e despesa por mês">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={anual}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                    <XAxis dataKey="label" tick={{ fontSize: 12 }} />
-                    <YAxis
-                      tick={{ fontSize: 12 }}
-                      tickFormatter={(v) => `${Math.round(v / 1000)}k`}
-                    />
-                    <Tooltip
-                      formatter={(v) => formatBRL(Number(v))}
-                      labelFormatter={(l) => `Mês: ${l}`}
-                    />
-                    <Bar dataKey="receita" name="Receita" fill="#10b981" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="despesa" name="Despesa" fill="#ea3d83" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </CardContent>
-          </Card>
-          <Card className="border-none shadow-lg shadow-rose-200/50 bg-white">
-            <CardHeader>
-              <CardTitle className="text-base font-bold text-[#2a2a2a]">
-                Resultado do mês ao longo do ano
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="h-64" role="img" aria-label="Gráfico de resultado por mês">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={anual}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                    <XAxis dataKey="label" tick={{ fontSize: 12 }} />
-                    <YAxis
-                      tick={{ fontSize: 12 }}
-                      tickFormatter={(v) => `${Math.round(v / 1000)}k`}
-                    />
-                    <Tooltip formatter={(v) => formatBRL(Number(v))} />
-                    <Line
-                      type="monotone"
-                      dataKey="resultado"
-                      name="Resultado"
-                      stroke="#ea3d83"
-                      strokeWidth={2}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Despesas por categoria no ano */}
+        {/* DRE detalhado */}
         <Card className="border-none shadow-lg shadow-rose-200/50 bg-white">
-          <CardHeader>
+          <CardHeader className="flex-row items-center justify-between space-y-0">
             <CardTitle className="text-base font-bold text-[#2a2a2a]">
-              Despesas do ano por categoria
+              Demonstrativo do mês
             </CardTitle>
+            <Dialog>
+              <DialogTrigger asChild>
+                <Button className="bg-[#ea3d83] hover:bg-[#d5306f] text-white">
+                  Ver DRE detalhado
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="max-w-3xl max-h-[85dvh] overflow-y-auto">
+                <DialogHeader>
+                  <DialogTitle>DRE detalhado — {mesLabel(mes)}</DialogTitle>
+                  <DialogDescription>
+                    Cascata completa, com % sobre a receita líquida. Clique numa categoria para ver
+                    os lançamentos dela.
+                  </DialogDescription>
+                </DialogHeader>
+                <CascataDetalhada cascata={cascata} />
+                <WaterfallChart cascata={cascata} />
+                <CompararMeses itens={itens} mesBase={mes} />
+              </DialogContent>
+            </Dialog>
           </CardHeader>
-          <CardContent className="space-y-2">
-            {despesasAnoPorCategoria.length === 0 && (
-              <p className="text-sm text-[#5a5a5a]">Nenhuma despesa lançada em {ano}.</p>
-            )}
-            {despesasAnoPorCategoria.map(([cat, val]) => (
-              <div key={cat} className="flex items-center justify-between text-sm">
-                <span className="text-[#2a2a2a]">{cat}</span>
-                <span className="font-medium text-[#5a5a5a]">{formatBRL(val)}</span>
-              </div>
-            ))}
+          <CardContent>
+            <CascataDetalhada cascata={cascata} />
           </CardContent>
         </Card>
-
-        {/* Categorias oficiais — referência */}
-        <p className="text-xs text-[#5a5a5a]">
-          Categorias de despesa: {DESPESA_CATEGORIAS.join(' · ')}
-        </p>
 
         {papel === 'admin' && (
           <p className="text-xs text-[#5a5a5a] flex items-center gap-1">

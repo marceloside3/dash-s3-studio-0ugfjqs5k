@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, Plus, Trash2, Copy, Lock, Unlock } from 'lucide-react'
 import {
-  DESPESA_CATEGORIAS,
   createLancamento,
   deleteLancamento,
   duplicarProximoMes,
@@ -18,6 +17,14 @@ import {
   type DreLancamento,
   type DrePapel,
 } from '@/services/dre'
+import {
+  CATEGORIAS,
+  categoriaDe,
+  nomeCategoria,
+  tiposAceitos,
+  type CategoriaId,
+  type TipoLancamento,
+} from '@/services/dreCategorias'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -41,8 +48,6 @@ import {
 import MonthSelect from '@/components/dre/MonthSelect'
 import { useToast } from '@/hooks/use-toast'
 
-const CATEGORIAS_RECEITA = ['Contratos mensais', 'Projetos avulsos', 'Outros']
-
 export default function DreLancamentos() {
   const session = getDreSession()
   const papel: DrePapel = session?.papel ?? 'financeiro'
@@ -55,11 +60,12 @@ export default function DreLancamentos() {
   const [saving, setSaving] = useState(false)
 
   const [form, setForm] = useState({
-    tipo: 'despesa' as 'receita' | 'despesa',
-    categoria: 'Folha',
+    tipo: 'saida' as TipoLancamento,
+    categoria: 'custo-servicos' as CategoriaId,
+    subcategoria: '',
     descricao: '',
     valor: '',
-    natureza: 'recorrente' as 'recorrente' | 'variavel',
+    data: '',
     competencia: mesAtual(),
   })
 
@@ -86,6 +92,12 @@ export default function DreLancamentos() {
   const mesFechado = fechados.includes(mes)
   const competenciaFechada = fechados.includes(form.competencia)
 
+  // Subcategorias da categoria escolhida — sempre array (blindagem).
+  const subcategoriasForm = useMemo(
+    () => categoriaDe(form.categoria)?.subcategorias ?? [],
+    [form.categoria],
+  )
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     const competencia = form.competencia || mes
@@ -101,7 +113,8 @@ export default function DreLancamentos() {
       toast({ title: 'Preencha descrição e valor', variant: 'destructive' })
       return
     }
-    if (form.tipo === 'receita' && !podeReceber) {
+    // Financeiro (Mari) lança apenas SAÍDAS (gastos) — mantém a regra antiga.
+    if (form.tipo === 'entrada' && !podeReceber) {
       toast({ title: 'Financeiro lança apenas gastos', variant: 'destructive' })
       return
     }
@@ -110,10 +123,11 @@ export default function DreLancamentos() {
       await createLancamento({
         tipo: form.tipo,
         categoria: form.categoria,
+        subcategoria: form.subcategoria || undefined,
         descricao: form.descricao,
         valor: valorNum,
+        data: form.data || undefined,
         mes: competencia,
-        natureza: form.natureza,
       })
       // Ao salvar, a listagem passa a mostrar o mês da competência escolhida,
       // para o lançamento aparecer imediatamente onde foi atribuído.
@@ -141,15 +155,6 @@ export default function DreLancamentos() {
     }
   }
 
-  // Registros antigos podem chegar sem categoria/natureza — nunca renderizar undefined.
-  const safeItem = (item: DreLancamento): DreLancamento => ({
-    ...item,
-    categoria: item?.categoria || '—',
-    descricao: item?.descricao || '—',
-    natureza: item?.natureza || 'recorrente',
-    valor: Number(item?.valor) || 0,
-  })
-
   async function handleDelete(id: string) {
     try {
       await deleteLancamento(id)
@@ -161,19 +166,20 @@ export default function DreLancamentos() {
 
   const resumo = useMemo(() => {
     const receitas = itens
-      .filter((i) => i?.tipo === 'receita')
-      .reduce((s, i) => s + (Number(i.valor) || 0), 0)
+      .filter((i) => i?.tipo === 'entrada')
+      .reduce((s, i) => s + (Number(i?.valor) || 0), 0)
     const despesas = itens
-      .filter((i) => i?.tipo === 'despesa')
-      .reduce((s, i) => s + (Number(i.valor) || 0), 0)
+      .filter((i) => i?.tipo === 'saida')
+      .reduce((s, i) => s + (Number(i?.valor) || 0), 0)
     return { receitas, despesas, resultado: receitas - despesas }
   }, [itens])
 
   const porCategoria = useMemo(() => {
     const m = new Map<string, number>()
-    for (const i of itens.filter((x) => x?.tipo === 'despesa')) {
-      const cat = i.categoria || 'Sem categoria'
-      m.set(cat, (m.get(cat) || 0) + (Number(i.valor) || 0))
+    for (const i of itens) {
+      if (i?.tipo !== 'saida') continue
+      const cat = nomeCategoria(i?.categoria)
+      m.set(cat, (m.get(cat) || 0) + (Number(i?.valor) || 0))
     }
     return Array.from(m.entries()).sort((a, b) => b[1] - a[1])
   }, [itens])
@@ -196,8 +202,8 @@ export default function DreLancamentos() {
               <h1 className="text-2xl font-bold text-[#2a2a2a]">Lançamentos — {mesLabel(mes)}</h1>
               <p className="text-sm text-[#5a5a5a]">
                 {papel === 'financeiro'
-                  ? 'Registro de gastos do mês (somente despesas).'
-                  : 'Gastos e recebíveis do mês — tudo manual.'}
+                  ? 'Registro de gastos do mês (somente saídas).'
+                  : 'Entradas e saídas do mês — tudo manual.'}
               </p>
             </div>
           </div>
@@ -256,21 +262,26 @@ export default function DreLancamentos() {
                 <Label htmlFor="tipo">Tipo</Label>
                 <Select
                   value={form.tipo}
-                  onValueChange={(v) =>
+                  onValueChange={(v) => {
+                    const tipo = v as TipoLancamento
+                    // Ao trocar o tipo, a categoria atual pode não aceitar esse
+                    // fluxo (ex.: saída em receita-bruta) — reseta para a 1ª válida.
+                    const primeira = CATEGORIAS.find((c) => tiposAceitos(c.id).includes(tipo))
                     setForm({
                       ...form,
-                      tipo: v as 'receita' | 'despesa',
-                      categoria: v === 'receita' ? 'Contratos mensais' : 'Folha',
+                      tipo,
+                      categoria: primeira?.id ?? 'despesas-administrativas',
+                      subcategoria: '',
                     })
-                  }
+                  }}
                   disabled={papel === 'financeiro'}
                 >
                   <SelectTrigger id="tipo" className="bg-white">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {podeReceber && <SelectItem value="receita">Receita</SelectItem>}
-                    <SelectItem value="despesa">Despesa</SelectItem>
+                    {podeReceber && <SelectItem value="entrada">Entrada</SelectItem>}
+                    <SelectItem value="saida">Saída</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -278,19 +289,41 @@ export default function DreLancamentos() {
                 <Label htmlFor="categoria">Categoria</Label>
                 <Select
                   value={form.categoria}
-                  onValueChange={(v) => setForm({ ...form, categoria: v })}
+                  onValueChange={(v) =>
+                    setForm({ ...form, categoria: v as CategoriaId, subcategoria: '' })
+                  }
                 >
                   <SelectTrigger id="categoria" className="bg-white">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {(form.tipo === 'receita' ? CATEGORIAS_RECEITA : [...DESPESA_CATEGORIAS]).map(
-                      (c) => (
-                        <SelectItem key={c} value={c}>
-                          {c}
-                        </SelectItem>
-                      ),
-                    )}
+                    {CATEGORIAS.filter((c) => tiposAceitos(c.id).includes(form.tipo)).map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.nome}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {categoriaDe(form.categoria)?.dica && (
+                  <p className="text-xs text-[#8a8a8a]">{categoriaDe(form.categoria)?.dica}</p>
+                )}
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="subcategoria">Subcategoria (opcional)</Label>
+                <Select
+                  value={form.subcategoria}
+                  onValueChange={(v) => setForm({ ...form, subcategoria: v === '__none' ? '' : v })}
+                >
+                  <SelectTrigger id="subcategoria" className="bg-white">
+                    <SelectValue placeholder="Nenhuma" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none">Nenhuma</SelectItem>
+                    {subcategoriasForm.map((s) => (
+                      <SelectItem key={s} value={s}>
+                        {s}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -325,30 +358,23 @@ export default function DreLancamentos() {
                   className="bg-white"
                 />
               </div>
+              <div className="space-y-2">
+                <Label htmlFor="data">Data</Label>
+                <Input
+                  id="data"
+                  type="date"
+                  value={form.data}
+                  onChange={(e) => setForm({ ...form, data: e.target.value })}
+                  className="bg-white"
+                />
+              </div>
               <div className="flex items-end gap-2">
-                <div className="space-y-2 flex-1">
-                  <Label htmlFor="natureza">Natureza</Label>
-                  <Select
-                    value={form.natureza}
-                    onValueChange={(v) =>
-                      setForm({ ...form, natureza: v as 'recorrente' | 'variavel' })
-                    }
-                  >
-                    <SelectTrigger id="natureza" className="bg-white">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="recorrente">Recorrente</SelectItem>
-                      <SelectItem value="variavel">Variável</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
                 <Button
                   type="submit"
                   disabled={saving || competenciaFechada}
-                  className="bg-[#ea3d83] hover:bg-[#d5306f] text-white"
+                  className="bg-[#ea3d83] hover:bg-[#d5306f] text-white w-full"
                 >
-                  <Plus className="w-4 h-4" aria-hidden="true" />
+                  <Plus className="w-4 h-4" aria-hidden="true" /> Lançar
                 </Button>
               </div>
             </form>
@@ -359,7 +385,7 @@ export default function DreLancamentos() {
         <div className="grid md:grid-cols-3 gap-4">
           <Card className="border-none shadow-lg shadow-rose-200/50 bg-white">
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm text-[#5a5a5a]">Receitas do mês</CardTitle>
+              <CardTitle className="text-sm text-[#5a5a5a]">Entradas do mês</CardTitle>
             </CardHeader>
             <CardContent>
               <p className="text-2xl font-bold text-emerald-600">{formatBRL(resumo.receitas)}</p>
@@ -367,7 +393,7 @@ export default function DreLancamentos() {
           </Card>
           <Card className="border-none shadow-lg shadow-rose-200/50 bg-white">
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm text-[#5a5a5a]">Despesas do mês</CardTitle>
+              <CardTitle className="text-sm text-[#5a5a5a]">Saídas do mês</CardTitle>
             </CardHeader>
             <CardContent>
               <p className="text-2xl font-bold text-rose-600">{formatBRL(resumo.despesas)}</p>
@@ -394,7 +420,7 @@ export default function DreLancamentos() {
           <Card className="border-none shadow-lg shadow-rose-200/50 bg-white">
             <CardHeader>
               <CardTitle className="text-base font-bold text-[#2a2a2a]">
-                Despesas por categoria
+                Saídas por categoria
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2">
@@ -422,7 +448,6 @@ export default function DreLancamentos() {
                   <TableHead>Tipo</TableHead>
                   <TableHead>Categoria</TableHead>
                   <TableHead>Descrição</TableHead>
-                  <TableHead>Natureza</TableHead>
                   <TableHead className="text-right">Valor</TableHead>
                   <TableHead className="text-right">Ações</TableHead>
                 </TableRow>
@@ -430,59 +455,56 @@ export default function DreLancamentos() {
               <TableBody>
                 {itens.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={6} className="text-center text-sm text-[#5a5a5a] py-8">
+                    <TableCell colSpan={5} className="text-center text-sm text-[#5a5a5a] py-8">
                       Nenhum lançamento neste mês.
                     </TableCell>
                   </TableRow>
                 )}
-                {itens
-                  .filter((i) => i?.id)
-                  .map((raw) => {
-                    const item = safeItem(raw)
-                    return (
-                      <TableRow key={item.id}>
-                        <TableCell>
-                          <Badge
-                            variant="secondary"
-                            className={
-                              item.tipo === 'receita'
-                                ? 'bg-emerald-100 text-emerald-700'
-                                : 'bg-rose-100 text-rose-700'
-                            }
-                          >
-                            {item.tipo === 'receita' ? 'Receita' : 'Despesa'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-sm">{item.categoria}</TableCell>
-                        <TableCell className="text-sm">{item.descricao}</TableCell>
-                        <TableCell className="text-sm capitalize">{item.natureza}</TableCell>
-                        <TableCell className="text-sm text-right font-medium">
-                          {formatBRL(item.valor)}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex justify-end gap-1">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => handleDuplicar(item)}
-                              aria-label={`Duplicar ${item.descricao} para o próximo mês`}
-                              title="Duplicar para o próximo mês"
-                            >
-                              <Copy className="w-4 h-4" aria-hidden="true" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => handleDelete(item.id)}
-                              aria-label={`Excluir ${item.descricao}`}
-                            >
-                              <Trash2 className="w-4 h-4 text-destructive" aria-hidden="true" />
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })}
+                {itens.map((item) => (
+                  <TableRow key={item.id}>
+                    <TableCell>
+                      <Badge
+                        variant="secondary"
+                        className={
+                          item.tipo === 'entrada'
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : 'bg-rose-100 text-rose-700'
+                        }
+                      >
+                        {item.tipo === 'entrada' ? 'Entrada' : 'Saída'}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-sm">
+                      {nomeCategoria(item.categoria)}
+                      {item.subcategoria ? ` — ${item.subcategoria}` : ''}
+                    </TableCell>
+                    <TableCell className="text-sm">{item.descricao || '—'}</TableCell>
+                    <TableCell className="text-sm text-right font-medium">
+                      {formatBRL(item.valor)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleDuplicar(item)}
+                          aria-label={`Duplicar ${item.descricao} para o próximo mês`}
+                          title="Duplicar para o próximo mês"
+                        >
+                          <Copy className="w-4 h-4" aria-hidden="true" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleDelete(item.id)}
+                          aria-label={`Excluir ${item.descricao}`}
+                        >
+                          <Trash2 className="w-4 h-4 text-destructive" aria-hidden="true" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
               </TableBody>
             </Table>
           </CardContent>
