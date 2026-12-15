@@ -18,6 +18,7 @@ import {
   type Variacao,
 } from '@/services/dre'
 import MonthSelect from '@/components/dre/MonthSelect'
+import { getErrorMessage } from '@/lib/pocketbase/errors'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -104,13 +105,15 @@ export default function DreGerencial() {
   const papel: DrePapel = session?.papel ?? 'financeiro'
   const podeVerTudo = papel === 'admin' || papel === 'socio'
 
-  const [mes, setMes] = useState(() => {
-    const now = new Date()
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
-  })
-  const [itens, setItens] = useState<DreLancamento[]>([])
-  const [loading, setLoading] = useState(true)
-  const [erro, setErro] = useState('')
+  // Sessão inexistente/vencida: vai ao login em vez de renderizar como
+  // "financeiro" fantasma (chamadas sairiam como convidado).
+  useEffect(() => {
+    if (!session) {
+      dreLogout()
+      navigate('/login', { replace: true })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     let alive = true
@@ -118,11 +121,17 @@ export default function DreGerencial() {
     listLancamentos()
       .then((its) => {
         if (!alive) return
-        setItens(its)
+        setItens(Array.isArray(its) ? its : [])
         setErro('')
       })
-      .catch(() => {
-        if (alive) setErro('Não foi possível carregar os lançamentos. Recarregue a página.')
+      .catch((err) => {
+        if (!alive) return
+        if (getErrorMessage(err).includes('expirou')) {
+          dreLogout()
+          navigate('/login', { replace: true })
+          return
+        }
+        setErro('Não foi possível carregar os lançamentos. Recarregue a página.')
       })
       .finally(() => {
         if (alive) setLoading(false)
@@ -131,6 +140,14 @@ export default function DreGerencial() {
       alive = false
     }
   }, [])
+
+  const [mes, setMes] = useState(() => {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  })
+  const [itens, setItens] = useState<DreLancamento[]>([])
+  const [loading, setLoading] = useState(true)
+  const [erro, setErro] = useState('')
 
   // Cascarata do mês selecionado e do anterior (para variação MoM).
   const cascata = useMemo(

@@ -74,14 +74,82 @@ export interface DreUsuarioSessao {
   papel: 'admin' | 'socio' | 'financeiro'
 }
 
-export function getDreSession(): DreUsuarioSessao | null {
+interface SessaoGuardada {
+  token: string
+  usuario: DreUsuarioSessao
+}
+
+function lerSessaoGuardada(): SessaoGuardada | null {
   try {
     const raw = localStorage.getItem('dre_session')
     if (!raw) return null
-    const data = JSON.parse(raw) as { usuario?: DreUsuarioSessao }
-    return data?.usuario ?? null
+    const data = JSON.parse(raw) as Partial<SessaoGuardada>
+    if (!data?.token || !data?.usuario?.id || !data.usuario?.papel) return null
+    return { token: data.token, usuario: data.usuario as DreUsuarioSessao }
   } catch {
     return null
+  }
+}
+
+/** exp (em segundos) do JWT da sessão DRE; null se não decodificável. */
+function jwtExpSegundos(token: string): number | null {
+  try {
+    const parte = token.split('.')[1]
+    if (!parte) return null
+    const json = atob(parte.replace(/-/g, '+').replace(/_/g, '/'))
+    const payload = JSON.parse(json) as { exp?: unknown }
+    return typeof payload.exp === 'number' ? payload.exp : null
+  } catch {
+    return null
+  }
+}
+
+function sessaoExpirada(token: string): boolean {
+  const exp = jwtExpSegundos(token)
+  // Sem exp legível, não bloqueia (o servidor valida de qualquer forma).
+  return exp !== null && exp * 1000 < Date.now()
+}
+
+export function getDreSession(): DreUsuarioSessao | null {
+  const s = lerSessaoGuardada()
+  if (!s || sessaoExpirada(s.token)) return null
+  return s.usuario
+}
+
+/**
+ * Sessão guardada (token + usuário) apenas se o token ainda é válido.
+ * Token vencido limpa o storage e devolve null — quem chama manda para o login
+ * em vez de fazer requisições como convidado (listas 200 vazias, create 400
+ * "Failed to create record." sem detalhe de campo).
+ */
+export function sessaoDreValida(): SessaoGuardada | null {
+  const s = lerSessaoGuardada()
+  if (!s) return null
+  if (sessaoExpirada(s.token)) {
+    localStorage.removeItem('dre_session')
+    pb.authStore.clear()
+    return null
+  }
+  return s
+}
+
+/**
+ * Garante que o authStore do SDK carrega o token da sessão DRE — a ponte
+ * dre_auth_bridge.js é quem promove esse token a e.auth no servidor. Chamar
+ * ANTES de qualquer acesso a coleção do DRE; lança mensagem amigável quando a
+ * sessão não existe ou venceu.
+ */
+function garantirAuthDre(): void {
+  const s = sessaoDreValida()
+  if (!s) {
+    throw new Error('Sua sessão do DRE expirou — entre novamente para continuar.')
+  }
+  if (pb.authStore.token !== s.token) {
+    pb.authStore.save(s.token, {
+      ...s.usuario,
+      collectionId: '',
+      collectionName: 'dre_usuarios',
+    } as never)
   }
 }
 
@@ -89,8 +157,6 @@ export function dreLogout(): void {
   localStorage.removeItem('dre_session')
   pb.authStore.clear()
 }
-
-/* ---------------------------- Login e usuários ----------------------------- */
 
 export interface DreLoginResult {
   token: string
@@ -198,6 +264,7 @@ function normalizarLancamento(raw: unknown): DreLancamento | null {
 }
 
 export async function listLancamentos(mes?: string): Promise<DreLancamento[]> {
+  garantirAuthDre()
   const registros = await pb.collection('dre_lancamentos').getFullList({
     sort: '-created',
     filter: mes ? `mes = "${mes}"` : undefined,
@@ -208,6 +275,7 @@ export async function listLancamentos(mes?: string): Promise<DreLancamento[]> {
 }
 
 export async function createLancamento(input: DreLancamentoInput): Promise<DreLancamento> {
+  garantirAuthDre()
   const body: Record<string, unknown> = {
     tipo: input.tipo === 'entrada' ? 'receita' : 'despesa',
     // O select do PocketBase guarda o NOME da categoria, não o ID do frontend.
@@ -227,6 +295,7 @@ export async function updateLancamento(
   id: string,
   input: DreLancamentoInput,
 ): Promise<DreLancamento> {
+  garantirAuthDre()
   const body: Record<string, unknown> = {
     tipo: input.tipo === 'entrada' ? 'receita' : 'despesa',
     // O select do PocketBase guarda o NOME da categoria, não o ID do frontend —
@@ -246,6 +315,7 @@ export async function updateLancamento(
 }
 
 export async function deleteLancamento(id: string): Promise<void> {
+  garantirAuthDre()
   await pb.collection('dre_lancamentos').delete(id)
 }
 
@@ -257,6 +327,7 @@ export interface MesFechado {
 }
 
 export async function listMesesFechados(): Promise<MesFechado[]> {
+  garantirAuthDre()
   const registros = await pb.collection('dre_meses_fechados').getFullList({ sort: '-mes' })
   return (registros as unknown as Array<Record<string, unknown>>).map((r) => ({
     id: String(r.id ?? ''),
@@ -265,10 +336,12 @@ export async function listMesesFechados(): Promise<MesFechado[]> {
 }
 
 export async function fecharMes(mes: string): Promise<void> {
+  garantirAuthDre()
   await pb.collection('dre_meses_fechados').create({ mes })
 }
 
 export async function reabrirMes(id: string): Promise<void> {
+  garantirAuthDre()
   await pb.collection('dre_meses_fechados').delete(id)
 }
 

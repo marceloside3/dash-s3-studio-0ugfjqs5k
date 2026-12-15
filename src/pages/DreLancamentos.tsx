@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Plus, Trash2, Copy, Lock, Unlock, Pencil, X } from 'lucide-react'
 import {
   createLancamento,
@@ -51,10 +51,19 @@ import { useToast } from '@/hooks/use-toast'
 import { getErrorMessage } from '@/lib/pocketbase/errors'
 
 export default function DreLancamentos() {
+  const navigate = useNavigate()
   const session = getDreSession()
   const papel: DrePapel = session?.papel ?? 'financeiro'
   const podeReceber = papel === 'admin' || papel === 'socio'
   const { toast } = useToast()
+
+  // Sessão venceu no meio do uso: volta ao login com aviso, em vez de operar
+  // como convidado (listas vazias, create 400 sem detalhe de campo).
+  const encerrarSessao = (mensagem: string) => {
+    dreLogout()
+    toast({ title: mensagem, variant: 'destructive' })
+    navigate('/login', { replace: true })
+  }
 
   const [mes, setMes] = useState(mesAtual())
   const [itens, setItens] = useState<DreLancamento[]>([])
@@ -80,7 +89,11 @@ export default function DreLancamentos() {
       const [its, fech] = await Promise.all([listLancamentos(mes), listMesesFechados()])
       setItens(its)
       setFechados(fech.map((f) => f.mes))
-    } catch {
+    } catch (err) {
+      if (getErrorMessage(err).includes('expirou')) {
+        encerrarSessao('Sessão expirada — entre novamente')
+        return
+      }
       toast({ title: 'Erro ao carregar lançamentos', variant: 'destructive' })
     } finally {
       setLoading(false)
@@ -160,9 +173,14 @@ export default function DreLancamentos() {
       }
       toast({ title: eraEdicao ? 'Lançamento atualizado' : 'Lançamento registrado' })
     } catch (err) {
+      const msg = getErrorMessage(err)
+      if (msg.includes('expirou')) {
+        encerrarSessao('Sessão expirada — entre novamente')
+        return
+      }
       toast({
         title: eraEdicao ? 'Erro ao atualizar lançamento' : 'Erro ao lançar',
-        description: getErrorMessage(err),
+        description: msg,
         variant: 'destructive',
       })
     } finally {

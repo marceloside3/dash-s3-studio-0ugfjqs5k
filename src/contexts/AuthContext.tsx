@@ -1,6 +1,12 @@
 import React, { createContext, useContext, useEffect, useState } from 'react'
 import pb from '@/lib/pocketbase/client'
-import { dreLogin, dreLogout, type DreLoginResult, type DrePapel } from '@/services/dre'
+import {
+  dreLogin,
+  dreLogout,
+  sessaoDreValida,
+  type DreLoginResult,
+  type DrePapel,
+} from '@/services/dre'
 
 export interface DreUsuarioSessao {
   id: string
@@ -28,6 +34,10 @@ export function papelVeTudo(papel: DrePapel | undefined): boolean {
  * Sessão única do app: o login individual do DRE (dre_usuarios).
  * A antiga sessão compartilhada (pb.authStore 'users') sai de cena —
  * quem tinha só ela cai na tela de entrada, como qualquer visitante.
+ *
+ * A sessão é validada por EXPIRAÇÃO do JWT (12h): token vencido é descartado
+ * no boot e a pessoa cai no login, em vez de navegar como convidado — estado
+ * que se manifestava como listas vazias e 400 "Failed to create record.".
  */
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<DreUsuarioSessao | null>(() => lerSessao())
@@ -55,15 +65,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 }
 
 function lerSessao(): DreUsuarioSessao | null {
-  try {
-    const raw = localStorage.getItem('dre_session')
-    if (!raw) return null
-    const data = JSON.parse(raw) as Partial<DreLoginResult>
-    if (!data?.token || !data?.usuario?.id || !data.usuario.papel) return null
-    return { ...data.usuario, token: data.token } as DreUsuarioSessao
-  } catch {
-    return null
+  const s = sessaoDreValida()
+  if (!s) return null
+  // Restaura também o authStore do SDK (recarregou a página = store vazio),
+  // para que qualquer chamada de coleção saia autenticada.
+  if (pb.authStore.token !== s.token) {
+    pb.authStore.save(s.token, {
+      ...s.usuario,
+      collectionId: '',
+      collectionName: 'dre_usuarios',
+    } as never)
   }
+  return { ...s.usuario, token: s.token }
 }
 
 export function useAuth() {
