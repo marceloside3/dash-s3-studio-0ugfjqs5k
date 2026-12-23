@@ -323,7 +323,7 @@ export default function DreGerencial() {
                 <Scale className="w-4 h-4 mr-1" aria-hidden="true" /> Conferência
               </Link>
             </Button>
-            {papel === 'admin' && (
+            {(papel === 'admin' || papel === 'socio') && (
               <Button asChild variant="outline" className="border-[#ea3d83] text-[#ea3d83]">
                 <Link to="/dre/configuracoes">
                   <Settings className="w-4 h-4 mr-1" aria-hidden="true" /> Configurações
@@ -426,7 +426,7 @@ export default function DreGerencial() {
                 </DialogHeader>
                 <CascataDetalhada cascata={cascata} />
                 <WaterfallChart cascata={cascata} />
-                <CompararMeses itens={itens} mesBase={mes} />
+                <CompararMeses itens={itens} mesBase={mes} aliquotas={aliquotas} />
               </DialogContent>
             </Dialog>
           </CardHeader>

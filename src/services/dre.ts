@@ -569,7 +569,7 @@ export function mesCurto(mes: string): string {
 
 export function formatPct(v: number): string {
   if (!Number.isFinite(v)) return '—'
-  return `${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`
+  return `${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`
 }
 
 /* ---------------------------- Agregações do DRE ---------------------------- */

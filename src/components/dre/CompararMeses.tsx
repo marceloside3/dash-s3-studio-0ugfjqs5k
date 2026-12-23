@@ -1,5 +1,11 @@
 import { useMemo, useState } from 'react'
-import { formatBRL, mesAnterior, type CascataMes, type DreLancamento } from '@/services/dre'
+import {
+  ALIQUOTA_SIMPLES_PADRAO,
+  formatBRL,
+  mesAnterior,
+  type CascataMes,
+  type DreLancamento,
+} from '@/services/dre'
 import { calcularCascata } from '@/services/dre'
 import {
   Table,
@@ -20,6 +26,8 @@ import {
 interface Props {
   itens: DreLancamento[]
   mesBase: string
+  /** Alíquota Simples por mês ("YYYY-MM" → %) — mesma fonte da cascata principal. */
+  aliquotas?: Record<string, number>
 }
 
 interface LinhaComp {
@@ -58,24 +66,28 @@ function linhas(a: CascataMes, b: CascataMes): LinhaComp[] {
   ]
 }
 
-/** Comparação lado a lado: mês base vs. outro mês escolhido. */
-export function CompararMeses({ itens, mesBase }: Props) {
+/** Comparação lado a lado: mês base vs. outro mês escolhido.
+ *  Usa o MESMO imposto Simples automático da cascata principal:
+ *  alíquota do mês de competência × receita bruta (via calcularCascata). */
+export function CompararMeses({ itens, mesBase, aliquotas }: Props) {
   const [outro, setOutro] = useState(mesAnterior(mesBase))
   const cascataBase = useMemo(
     () =>
       calcularCascata(
         mesBase,
         itens.filter((i) => i?.mes === mesBase),
+        aliquotas?.[mesBase] ?? ALIQUOTA_SIMPLES_PADRAO,
       ),
-    [mesBase, itens],
+    [mesBase, itens, aliquotas],
   )
   const cascataOutro = useMemo(
     () =>
       calcularCascata(
         outro,
         itens.filter((i) => i?.mes === outro),
+        aliquotas?.[outro] ?? ALIQUOTA_SIMPLES_PADRAO,
       ),
-    [outro, itens],
+    [outro, itens, aliquotas],
   )
   const linhasComp = linhas(cascataBase, cascataOutro)
   const mesesDisponiveis = useMemo(() => {
