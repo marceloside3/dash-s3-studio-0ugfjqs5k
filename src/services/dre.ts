@@ -520,7 +520,8 @@ export async function reabrirMes(id: string): Promise<void> {
 
 export function formatBRL(v: number): string {
   const num = Number(v)
-  return (Number.isFinite(num) ? num : 0).toLocaleString('pt-BR', {
+  // +0 normaliza -0 → 0 (evita "-R$ 0,00" e sinais duplicados nos cards).
+  return (Number.isFinite(num) ? num + 0 : 0).toLocaleString('pt-BR', {
     style: 'currency',
     currency: 'BRL',
   })

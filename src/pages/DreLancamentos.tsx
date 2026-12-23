@@ -177,7 +177,6 @@ export default function DreLancamentos() {
         subcategoria: form.subcategoria || undefined,
         descricao: form.descricao,
         valor: valorNum,
-        data: form.data || undefined,
         mes: competencia,
         data_vencimento: form.data_vencimento || undefined,
         data_pagamento: form.data_pagamento || undefined,
@@ -253,7 +252,6 @@ export default function DreLancamentos() {
         Number.isFinite(Number(item.valor)) && Number(item.valor) > 0
           ? String(item.valor).replace('.', ',')
           : '',
-      data: typeof item.data === 'string' ? item.data : '',
       data_vencimento: typeof item.data_vencimento === 'string' ? item.data_vencimento : '',
       data_pagamento: typeof item.data_pagamento === 'string' ? item.data_pagamento : '',
       status:
@@ -283,7 +281,6 @@ export default function DreLancamentos() {
       subcategoria: '',
       descricao: '',
       valor: '',
-      data: '',
       data_vencimento: '',
       data_pagamento: '',
       status: 'a_pagar',
@@ -473,7 +470,7 @@ export default function DreLancamentos() {
                     <SelectValue placeholder="Nenhuma" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="__none">Nenhuma</SelectItem>
+                    {form.tipo === 'saida' && <SelectItem value="__none">Nenhuma</SelectItem>}
                     {subcategoriasForm.map((s) => (
                       <SelectItem key={s} value={s}>
                         {s}
@@ -511,16 +508,6 @@ export default function DreLancamentos() {
                   value={form.valor}
                   onChange={(e) => setForm({ ...form, valor: e.target.value })}
                   placeholder="0,00"
-                  className="bg-white"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="data">Data</Label>
-                <Input
-                  id="data"
-                  type="date"
-                  value={form.data}
-                  onChange={(e) => setForm({ ...form, data: e.target.value })}
                   className="bg-white"
                 />
               </div>

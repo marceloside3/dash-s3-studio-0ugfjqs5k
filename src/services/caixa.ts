@@ -246,7 +246,8 @@ export function calcularResumo(
   const mesKey = hojeKey.slice(0, 7)
   const noMes = realizados.filter((f) => f.data.slice(0, 7) === mesKey)
   const entradasMes = noMes.filter((f) => f.valor > 0).reduce((s, f) => s + f.valor, 0)
-  const saidasMes = -noMes.filter((f) => f.valor < 0).reduce((s, f) => s + f.valor, 0)
+  // Math.abs normaliza -0 → 0 (evita "− -R$ 0,00" na formatação do card).
+  const saidasMes = Math.abs(noMes.filter((f) => f.valor < 0).reduce((s, f) => s + f.valor, 0))
 
   const projetado = (dias: number) => {
     const limite = toKey(addDias(hoje, dias))
