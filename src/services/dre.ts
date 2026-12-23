@@ -137,6 +137,24 @@ export async function getAliquota(mes: string): Promise<DreConfiguracao> {
   return { id: '', mes, aliquota_simples: res?.padrao ?? ALIQUOTA_SIMPLES_PADRAO }
 }
 
+/** Mapa mes → alíquota salva (sem aplicar o padrão). */
+export async function listAliquotas(): Promise<Record<string, number>> {
+  const res = await pb.send<{ configuracoes: DreConfiguracao[] }>('/backend/v1/dre/configuracoes', {
+    method: 'GET',
+  })
+  const map: Record<string, number> = {}
+  for (const c of res?.configuracoes ?? []) {
+    const val = Number(c?.aliquota_simples)
+    if (c?.mes && Number.isFinite(val)) map[c.mes] = val
+  }
+  return map
+}
+
+/** Lista de alíquotas salvas, no formato { mes: aliquota }. Usada pelo DRE. */
+export async function getAliquotas(): Promise<Record<string, number>> {
+  return listAliquotas()
+}
+
 /** Salva a alíquota do Simples de uma competência (admin). */
 export async function salvarAliquota(
   mes: string,
@@ -583,6 +601,10 @@ export interface CascataMes {
   mes: string
   receitaBruta: number
   deducoes: number
+  /** Parcela automática das deduções: alíquota do mês × receita bruta (Simples). */
+  impostoSimples: number
+  /** Deduções lançadas manualmente (cancelamentos/descontos) — sem o imposto. */
+  deducoesManuais: number
   receitaLiquida: number
   custoServicos: number
   lucroBruto: number
@@ -649,6 +671,8 @@ export function calcularCascata(
     mes,
     receitaBruta,
     deducoes,
+    impostoSimples,
+    deducoesManuais,
     receitaLiquida,
     custoServicos,
     lucroBruto,

@@ -184,6 +184,23 @@ export function CascataDetalhada({ cascata }: { cascata: CascataMes }) {
                 </TableCell>
               </TableRow>
               {expandida &&
+                linha.categoria === 'deducoes-receita' &&
+                cascata.impostoSimples > 0 && (
+                  <TableRow className="bg-white">
+                    <TableCell className="text-sm pl-8 text-[#5a5a5a]">
+                      Imposto Simples Nacional (
+                      {cascata.receitaBruta > 0
+                        ? formatPct((cascata.impostoSimples / cascata.receitaBruta) * 100)
+                        : '—'}
+                      ) — automático
+                    </TableCell>
+                    <TableCell className="text-sm text-right text-[#8a8a8a]">saída</TableCell>
+                    <TableCell className="text-sm text-right text-rose-600">
+                      − {formatBRL(cascata.impostoSimples)}
+                    </TableCell>
+                  </TableRow>
+                )}
+              {expandida &&
                 (lancamentos.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={3} className="text-sm text-[#8a8a8a] italic pl-8">

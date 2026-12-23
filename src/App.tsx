@@ -16,6 +16,7 @@ import DreLancamentos from '@/pages/DreLancamentos'
 import DreAcessos from '@/pages/DreAcessos'
 import DreCaixa from '@/pages/DreCaixa'
 import DreConferencia from '@/pages/DreConferencia'
+import DreConfiguracoes from '@/pages/DreConfiguracoes'
 
 const App = () => (
   <BrowserRouter>
@@ -67,6 +68,14 @@ const App = () => (
               element={
                 <ErrorBoundary>
                   <DreConferencia />
+                </ErrorBoundary>
+              }
+            />
+            <Route
+              path="/dre/configuracoes"
+              element={
+                <ErrorBoundary>
+                  <DreConfiguracoes />
                 </ErrorBoundary>
               }
             />

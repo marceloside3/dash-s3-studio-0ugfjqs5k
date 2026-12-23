@@ -7,7 +7,9 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import MonthSelect from '@/components/dre/MonthSelect'
 import { MarcarPagoDialog } from '@/components/dre/MarcarPagoDialog'
+import { getErrorMessage } from '@/lib/pocketbase/errors'
 import {
+  ALIQUOTA_SIMPLES_PADRAO,
   calcularCascata,
   formatBRL,
   formatPct,
@@ -34,14 +36,24 @@ const DreConferencia = () => {
   useEffect(() => {
     let alive = true
     setLoading(true)
-    Promise.all([listLancamentos(), getAliquota(mes)])
-      .then(([lancamentos, cfg]) => {
+    // allSettled: se uma chamada falhar, a outra continua alimentando a tela
+    // (hoje o imposto aparece como 0% / R$ 0,00 quando algo quebra).
+    Promise.allSettled([listLancamentos(), getAliquota(mes)])
+      .then(([resLanc, resCfg]) => {
         if (!alive) return
-        setItens(lancamentos)
-        setAliquota(cfg.aliquota_simples ?? 16.33)
-      })
-      .catch((err: unknown) => {
-        toast.error(err instanceof Error ? err.message : 'Erro ao carregar a conferência')
+        if (resLanc.status === 'fulfilled') {
+          setItens(resLanc.value)
+        } else {
+          toast.error(
+            getErrorMessage(resLanc.reason) || 'Erro ao carregar os lançamentos da conferência',
+          )
+        }
+        if (resCfg.status === 'fulfilled') {
+          setAliquota(Number(resCfg.value?.aliquota_simples ?? ALIQUOTA_SIMPLES_PADRAO))
+        } else {
+          setAliquota(ALIQUOTA_SIMPLES_PADRAO)
+          toast.error(getErrorMessage(resCfg.reason) || 'Erro ao carregar a alíquota do mês')
+        }
       })
       .finally(() => {
         if (alive) setLoading(false)
@@ -51,7 +63,9 @@ const DreConferencia = () => {
     }
   }, [mes])
 
-  const cascata = useMemo(() => calcularCascata(mes, itens), [mes, itens])
+  // Mesma receita bruta e mesma alíquota do DRE do mês (calcularCascata com a
+  // alíquota vigente).
+  const cascata = useMemo(() => calcularCascata(mes, itens, aliquota ?? 0), [mes, itens, aliquota])
 
   // DAS pago no caixa: categoria pagamento-impostos-das com data de pagamento
   // (realizado) DENTRO do mês selecionado — independentemente da competência.
@@ -63,7 +77,8 @@ const DreConferencia = () => {
   }, [itens, mes])
 
   const dasTotal = dasPago.reduce((s, f) => s + f.item.valor, 0)
-  const impostoCalculado = cascata.receitaBruta * ((aliquota ?? 16.33) / 100)
+  // Mesmo cálculo do DRE detalhado: alíquota do mês × receita bruta do mês.
+  const impostoCalculado = cascata.impostoSimples
   const diferenca = impostoCalculado - dasTotal // >0 = falta pagar; <0 = pagou a mais
 
   return (
@@ -112,7 +127,7 @@ const DreConferencia = () => {
                 <div className="grid gap-4 sm:grid-cols-3">
                   <div className="rounded-lg border p-4">
                     <p className="text-xs text-[#8a8a8a]">
-                      Imposto calculado ({formatPct(aliquota ?? 0)})
+                      Imposto calculado ({formatPct(aliquota ?? ALIQUOTA_SIMPLES_PADRAO)})
                     </p>
                     <p className="mt-1 text-xl font-bold">{formatBRL(impostoCalculado)}</p>
                     <p className="text-xs text-[#8a8a8a]">

@@ -6,6 +6,7 @@ import {
   LayoutDashboard,
   LogOut,
   Scale,
+  Settings,
   Users,
   UsersRound,
   Wallet,
@@ -16,6 +17,8 @@ import {
   dreLogout,
   formatBRL,
   formatPct,
+  ALIQUOTA_SIMPLES_PADRAO,
+  getAliquotas,
   getDreSession,
   listLancamentos,
   mesAnterior,
@@ -127,20 +130,23 @@ export default function DreGerencial() {
   useEffect(() => {
     let alive = true
     setLoading(true)
-    listLancamentos()
-      .then((its) => {
+    // allSettled: uma chamada falha não zera os dados que a outra trouxe.
+    Promise.allSettled([listLancamentos(), getAliquotas()])
+      .then(([resLanc, resAliq]) => {
         if (!alive) return
-        setItens(Array.isArray(its) ? its : [])
-        setErro('')
-      })
-      .catch((err) => {
-        if (!alive) return
-        if (getErrorMessage(err).includes('expirou')) {
+        if (resLanc.status === 'fulfilled') {
+          setItens(Array.isArray(resLanc.value) ? resLanc.value : [])
+          setErro('')
+        } else if (getErrorMessage(resLanc.reason).includes('expirou')) {
           dreLogout()
           navigate('/login', { replace: true })
           return
+        } else {
+          setErro('Não foi possível carregar os lançamentos. Recarregue a página.')
         }
-        setErro('Não foi possível carregar os lançamentos. Recarregue a página.')
+        if (resAliq.status === 'fulfilled') {
+          setAliquotas(resAliq.value ?? {})
+        }
       })
       .finally(() => {
         if (alive) setLoading(false)
@@ -155,25 +161,31 @@ export default function DreGerencial() {
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
   })
   const [itens, setItens] = useState<DreLancamento[]>([])
+  const [aliquotas, setAliquotas] = useState<Record<string, number>>({})
   const [loading, setLoading] = useState(true)
   const [erro, setErro] = useState('')
 
-  // Cascarata do mês selecionado e do anterior (para variação MoM).
+  // Cascarata do mês selecionado e do anterior (para variação MoM), com o
+  // imposto Simples automático: alíquota do mês × receita bruta.
+  const aliquotaMes = aliquotas[mes] ?? ALIQUOTA_SIMPLES_PADRAO
   const cascata = useMemo(
     () =>
       calcularCascata(
         mes,
         itens.filter((i) => i?.mes === mes),
+        aliquotaMes,
       ),
-    [mes, itens],
+    [mes, itens, aliquotaMes],
   )
+  const aliquotaMesAnterior = aliquotas[mesAnterior(mes)] ?? ALIQUOTA_SIMPLES_PADRAO
   const cascataAnterior = useMemo(
     () =>
       calcularCascata(
         mesAnterior(mes),
         itens.filter((i) => i?.mes === mesAnterior(mes)),
+        aliquotaMesAnterior,
       ),
-    [mes, itens],
+    [mes, itens, aliquotaMesAnterior],
   )
 
   const kpis: KpiComVariacao[] = [
@@ -214,12 +226,13 @@ export default function DreGerencial() {
       const c = calcularCascata(
         key,
         itens.filter((i) => i?.mes === key),
+        aliquotas[key] ?? ALIQUOTA_SIMPLES_PADRAO,
       )
       lista.push({ label: mesCurto(key), receita: c.receitaBruta, lucro: c.lucroLiquido })
       cursor.setMonth(cursor.getMonth() + 1)
     }
     return lista
-  }, [itens])
+  }, [itens, aliquotas])
 
   if (loading) {
     return (
@@ -310,6 +323,13 @@ export default function DreGerencial() {
                 <Scale className="w-4 h-4 mr-1" aria-hidden="true" /> Conferência
               </Link>
             </Button>
+            {papel === 'admin' && (
+              <Button asChild variant="outline" className="border-[#ea3d83] text-[#ea3d83]">
+                <Link to="/dre/configuracoes">
+                  <Settings className="w-4 h-4 mr-1" aria-hidden="true" /> Configurações
+                </Link>
+              </Button>
+            )}
             {papel === 'admin' && (
               <Button asChild variant="outline" className="border-[#ea3d83] text-[#ea3d83]">
                 <Link to="/dre/acessos">
