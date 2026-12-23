@@ -4,6 +4,8 @@ import type { DashboardMetrics, TeamOccupation } from '@/types/dashboard'
 interface KpiCardsGridProps {
   metrics: DashboardMetrics | null
   team?: TeamOccupation[]
+  /** Saldo de caixa atual + projeção 30 dias do DRE; null = sem dados ("—"). */
+  caixa?: { saldoAtual: number; projetado30: number } | null
 }
 
 const formatCurrency = (val: number | undefined | null) => {
@@ -28,7 +30,7 @@ const formatPct = (val: number | null) => {
   return val.toFixed(1).replace('.', ',')
 }
 
-export function KpiCardsGrid({ metrics, team = [] }: KpiCardsGridProps) {
+export function KpiCardsGrid({ metrics, team = [], caixa = null }: KpiCardsGridProps) {
   // Sem metrics carregadas do banco, os cartões mostram "—" (estado de
   // carregamento/sem dados) — nunca zeros ou números de fallback que
   // pareçam dados reais.
@@ -165,6 +167,32 @@ export function KpiCardsGrid({ metrics, team = [] }: KpiCardsGridProps) {
           <strong className="text-black font-bold">
             {pipelineTotal === null ? '—' : formatCurrency(pipelineTotal)}
           </strong>
+        </div>
+      </div>
+
+      {/* Card 7: Saldo de Caixa (DRE) */}
+      <div className="bg-white border border-[#d8d8d8] p-4 text-left flex flex-col justify-between transition-all duration-200">
+        <div className="text-[10px] font-extrabold tracking-[0.08em] uppercase text-[#8a8a8a] mb-2">
+          Saldo de Caixa
+        </div>
+        <div className="text-[22px] font-extrabold tracking-[-0.02em] text-[#ea3d83] mb-1">
+          {formatCurrency(caixa ? caixa.saldoAtual : null)}
+        </div>
+        <div className="text-[11px] text-[#5a5a5a] font-medium">
+          {caixa ? 'Realizado até hoje (todas as contas)' : '—'}
+        </div>
+      </div>
+
+      {/* Card 8: Caixa Projetado 30 Dias (DRE) */}
+      <div className="bg-white border border-[#d8d8d8] p-4 text-left flex flex-col justify-between transition-all duration-200">
+        <div className="text-[10px] font-extrabold tracking-[0.08em] uppercase text-[#8a8a8a] mb-2">
+          Caixa Projetado 30 Dias
+        </div>
+        <div className="text-[22px] font-extrabold tracking-[-0.02em] text-[#ea3d83] mb-1">
+          {formatCurrency(caixa ? caixa.projetado30 : null)}
+        </div>
+        <div className="text-[11px] text-[#5a5a5a] font-medium">
+          {caixa ? 'Saldo atual + vencimentos dos próximos 30 dias' : '—'}
         </div>
       </div>
     </div>

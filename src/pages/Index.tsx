@@ -29,6 +29,7 @@ import { Link } from 'react-router-dom'
 import { AnalyticalView } from '@/components/dashboard/AnalyticalView'
 import { getWeeklySnapshots, triggerManualSnapshot } from '@/services/snapshots'
 import type { WeeklySnapshot } from '@/types/dashboard'
+import { carregarCaixa, calcularResumo, fluxosDe } from '@/services/caixa'
 
 export default function Index() {
   const { logout } = useAuth()
@@ -42,6 +43,9 @@ export default function Index() {
   const [loading, setLoading] = useState(true)
   const [syncing, setSyncing] = useState(false)
   const [syncNotice, setSyncNotice] = useState<string | null>(null)
+  // Caixa do DRE: saldo atual + projeção 30 dias. null = sem dados (sem sessão
+  // DRE ou falha) — os cards exibem "—", nunca derrubam o painel.
+  const [caixa, setCaixa] = useState<{ saldoAtual: number; projetado30: number } | null>(null)
 
   // Tabs: 'dashboard' (Visão Atual) vs 'analytical' (Histórico Analítico)
   const [activeTab, setActiveTab] = useState<'dashboard' | 'analytical'>('dashboard')
@@ -67,11 +71,14 @@ export default function Index() {
       // 1+2. Settings e Metrics em paralelo — SEMPRE disparam no carregamento.
       // (Antes, um retorno sem items deixava metrics === null e o painel
       // exibia R$ 0 em todos os cartões financeiros.)
-      const [settingsRes, metricsRes] = await Promise.allSettled([
+      const [settingsRes, metricsRes, caixaRes] = await Promise.allSettled([
         pb.collection('dashboard_settings').getList<DashboardSettings>(1, 1),
         pb.collection('dashboard_metrics').getList<DashboardMetrics>(1, 1, {
           sort: '-created',
         }),
+        // carregarCaixa() exige sessão DRE (garantirAuthDre lança sem ela) —
+        // dentro do allSettled, rejeição vira cards com "—".
+        carregarCaixa().then(({ itens, contas }) => calcularResumo(fluxosDe(itens), contas)),
       ])
 
       if (settingsRes.status === 'fulfilled' && settingsRes.value.items.length > 0) {
@@ -86,6 +93,13 @@ export default function Index() {
         setMetrics(metricsRes.value.items[0])
       } else if (metricsRes.status === 'rejected') {
         console.warn('Metrics load warning:', metricsRes.reason)
+      }
+
+      if (caixaRes.status === 'fulfilled') {
+        setCaixa({ saldoAtual: caixaRes.value.saldoAtual, projetado30: caixaRes.value.projetado30 })
+      } else {
+        setCaixa(null)
+        console.warn('Caixa load warning (sem sessão DRE?):', caixaRes.reason)
       }
 
       // 3. Clients
@@ -352,7 +366,7 @@ export default function Index() {
         ) : (
           <div className="animate-fade-in space-y-8">
             {/* KPI Cards (6 cards) */}
-            <KpiCardsGrid metrics={metrics} team={team} />
+            <KpiCardsGrid metrics={metrics} team={team} caixa={caixa} />
 
             {/* Charts Grid */}
             <DashboardCharts clients={clients} team={team} />
