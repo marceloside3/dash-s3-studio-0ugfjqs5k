@@ -99,7 +99,6 @@ export default function DreLancamentos() {
     subcategoria: '',
     descricao: '',
     valor: '',
-    data: '',
     data_vencimento: '',
     data_pagamento: '',
     status: 'a_pagar' as StatusForm,
