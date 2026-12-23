@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowLeft, BookOpen, LayoutDashboard, LogOut, Users, UsersRound } from 'lucide-react'
+import {
+  ArrowLeft,
+  BookOpen,
+  LayoutDashboard,
+  LogOut,
+  Scale,
+  Users,
+  UsersRound,
+  Wallet,
+} from 'lucide-react'
 import {
   calcularCascata,
   calcularVariacao,
@@ -277,6 +286,11 @@ export default function DreGerencial() {
               className="w-44 bg-white"
               ariaLabel="Mês do DRE"
             />
+            <Button asChild variant="outline" className="border-[#ea3d83] text-[#ea3d83]">
+              <Link to="/dre/caixa">
+                <Wallet className="w-4 h-4 mr-1" aria-hidden="true" /> Fluxo de Caixa
+              </Link>
+            </Button>
             {(papel === 'admin' || papel === 'socio') && (
               <Button asChild variant="outline" className="border-[#ea3d83] text-[#ea3d83]">
                 <Link to="/dre/lancamentos">
@@ -291,6 +305,11 @@ export default function DreGerencial() {
                 </Link>
               </Button>
             )}
+            <Button asChild variant="outline" className="border-[#ea3d83] text-[#ea3d83]">
+              <Link to="/dre/conferencia">
+                <Scale className="w-4 h-4 mr-1" aria-hidden="true" /> Conferência
+              </Link>
+            </Button>
             {papel === 'admin' && (
               <Button asChild variant="outline" className="border-[#ea3d83] text-[#ea3d83]">
                 <Link to="/dre/acessos">

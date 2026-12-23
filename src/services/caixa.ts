@@ -16,6 +16,9 @@ import {
 } from './dre'
 import type { CategoriaId } from './dreCategorias'
 
+// Os componentes do caixa importam formatBRL daqui — reexporta do serviço do DRE.
+export { formatBRL } from './dre'
+
 export type VisaoCaixa = 'diaria' | 'semanal' | 'mensal'
 
 export const STATUS_LABEL: Record<string, string> = {

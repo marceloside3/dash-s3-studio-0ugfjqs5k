@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowLeft, Plus, Trash2, Copy, Lock, Unlock, Pencil, X } from 'lucide-react'
+import { ArrowLeft, Plus, Trash2, Copy, Lock, Unlock, Pencil, X, CheckCircle2 } from 'lucide-react'
 import {
   createLancamento,
   updateLancamento,
@@ -10,14 +10,34 @@ import {
   fecharMes,
   formatBRL,
   getDreSession,
+  listContas,
   listLancamentos,
   listMesesFechados,
   mesAtual,
   mesLabel,
   reabrirMes,
+  type DreConta,
   type DreLancamento,
   type DrePapel,
 } from '@/services/dre'
+import { STATUS_LABEL, statusClasse, hojeISO, formatDataCurta } from '@/services/caixa'
+import { statusEfetivo } from '@/services/dre'
+import { MarcarPagoDialog } from '@/components/dre/MarcarPagoDialog'
+
+// Opções do seletor de status no formulário — "Atrasado" é derivado no
+// cliente (venceu e sem data de pagamento), não gravado manualmente.
+const STATUS_OPCOES = (tipo: TipoLancamento) =>
+  tipo === 'entrada'
+    ? [
+        { value: 'a_receber', label: 'A receber' },
+        { value: 'recebido', label: 'Recebido' },
+        { value: 'atrasado', label: 'Atrasado' },
+      ]
+    : [
+        { value: 'a_pagar', label: 'A pagar' },
+        { value: 'pago', label: 'Pago' },
+        { value: 'atrasado', label: 'Atrasado' },
+      ]
 import {
   CATEGORIAS,
   categoriaDe,
@@ -77,11 +97,18 @@ export default function DreLancamentos() {
     descricao: '',
     valor: '',
     data: '',
+    data_vencimento: '',
+    data_pagamento: '',
+    status: 'a_pagar' as string,
+    conta: '',
+    cliente_fornecedor: '',
     competencia: mesAtual(),
   })
+  const [contas, setContas] = useState<DreConta[]>([])
 
   const [fechados, setFechados] = useState<string[]>([])
   const [editandoId, setEditandoId] = useState<string | null>(null)
+  const [pagoItem, setPagoItem] = useState<DreLancamento | null>(null)
 
   const load = async () => {
     setLoading(true)
@@ -97,6 +124,11 @@ export default function DreLancamentos() {
       toast({ title: 'Erro ao carregar lançamentos', variant: 'destructive' })
     } finally {
       setLoading(false)
+    }
+    try {
+      setContas(await listContas())
+    } catch {
+      setContas([])
     }
   }
 
@@ -145,6 +177,11 @@ export default function DreLancamentos() {
         valor: valorNum,
         data: form.data || undefined,
         mes: competencia,
+        data_vencimento: form.data_vencimento || undefined,
+        data_pagamento: form.data_pagamento || undefined,
+        status: form.data_pagamento ? (form.tipo === 'entrada' ? 'recebido' : 'pago') : form.status,
+        conta: form.conta || undefined,
+        cliente_fornecedor: form.cliente_fornecedor || undefined,
       }
       if (editandoId) {
         // Edição: atualiza o lançamento existente, não cria um novo.
@@ -215,6 +252,17 @@ export default function DreLancamentos() {
           ? String(item.valor).replace('.', ',')
           : '',
       data: typeof item.data === 'string' ? item.data : '',
+      data_vencimento: typeof item.data_vencimento === 'string' ? item.data_vencimento : '',
+      data_pagamento: typeof item.data_pagamento === 'string' ? item.data_pagamento : '',
+      status:
+        typeof item.status === 'string' && item.status
+          ? item.status
+          : item.tipo === 'entrada'
+            ? 'a_receber'
+            : 'a_pagar',
+      conta: typeof item.conta === 'string' ? item.conta : '',
+      cliente_fornecedor:
+        typeof item.cliente_fornecedor === 'string' ? item.cliente_fornecedor : '',
       subcategoria:
         typeof item.subcategoria === 'string' &&
         categoriaDe(categoria)?.subcategorias?.includes(item.subcategoria)
@@ -234,8 +282,19 @@ export default function DreLancamentos() {
       descricao: '',
       valor: '',
       data: '',
+      data_vencimento: '',
+      data_pagamento: '',
+      status: 'a_pagar',
+      conta: '',
+      cliente_fornecedor: '',
       competencia: mesAtual(),
     })
+  }
+
+  // Salva a data de pagamento (do diálogo) no lançamento em edição — se não
+  // houver um em edição, cria um update direto no item escolhido.
+  async function handlePagoRegistrado() {
+    await load()
   }
 
   async function handleDuplicar(item: DreLancamento) {
@@ -463,6 +522,84 @@ export default function DreLancamentos() {
                   className="bg-white"
                 />
               </div>
+              <div className="space-y-2">
+                <Label htmlFor="data_vencimento">Vencimento (opcional)</Label>
+                <Input
+                  id="data_vencimento"
+                  type="date"
+                  value={form.data_vencimento}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      data_vencimento: e.target.value,
+                      // Vencimento passou e não há pagamento → status vira "atrasado".
+                      status:
+                        e.target.value && e.target.value < hojeISO() && !form.data_pagamento
+                          ? 'atrasado'
+                          : form.status === 'atrasado'
+                            ? form.tipo === 'entrada'
+                              ? 'a_receber'
+                              : 'a_pagar'
+                            : form.status,
+                    })
+                  }
+                  className="bg-white"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="data_pagamento">Data de pagamento (opcional)</Label>
+                <Input
+                  id="data_pagamento"
+                  type="date"
+                  value={form.data_pagamento}
+                  onChange={(e) => setForm({ ...form, data_pagamento: e.target.value })}
+                  className="bg-white"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="status">Status</Label>
+                <Select value={form.status} onValueChange={(v) => setForm({ ...form, status: v })}>
+                  <SelectTrigger id="status" className="bg-white">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {STATUS_OPCOES(form.tipo).map((o) => (
+                      <SelectItem key={o.value} value={o.value}>
+                        {o.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="conta">Conta bancária (opcional)</Label>
+                <Select
+                  value={form.conta}
+                  onValueChange={(v) => setForm({ ...form, conta: v === '__none' ? '' : v })}
+                >
+                  <SelectTrigger id="conta" className="bg-white">
+                    <SelectValue placeholder="Nenhuma" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none">Nenhuma</SelectItem>
+                    {contas.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.nome}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="cliente_fornecedor">Cliente / fornecedor (opcional)</Label>
+                <Input
+                  id="cliente_fornecedor"
+                  value={form.cliente_fornecedor}
+                  onChange={(e) => setForm({ ...form, cliente_fornecedor: e.target.value })}
+                  placeholder="Ex.: Aerooh, Nubank"
+                  className="bg-white"
+                />
+              </div>
               <div className="flex items-end gap-2">
                 <Button
                   type="submit"
@@ -596,8 +733,32 @@ export default function DreLancamentos() {
                     <TableCell className="text-sm text-right font-medium">
                       {formatBRL(item.valor)}
                     </TableCell>
+                    <TableCell className="text-sm">
+                      <Badge variant="secondary" className={statusClasse(statusEfetivo(item))}>
+                        {STATUS_LABEL[statusEfetivo(item)] ?? '—'}
+                      </Badge>
+                      {item.data_vencimento && (
+                        <span className="block text-xs text-[#8a8a8a]">
+                          venc. {formatDataCurta(item.data_vencimento)}
+                        </span>
+                      )}
+                      {item.data_pagamento && (
+                        <span className="block text-xs text-[#8a8a8a]">
+                          pg. {formatDataCurta(item.data_pagamento)}
+                        </span>
+                      )}
+                    </TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setPagoItem(item)}
+                          aria-label={`Marcar como pago ${item.descricao || 'lançamento'}`}
+                          title="Marcar como pago"
+                        >
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600" aria-hidden="true" />
+                        </Button>
                         <Button
                           variant="ghost"
                           size="sm"
@@ -632,6 +793,13 @@ export default function DreLancamentos() {
             </Table>
           </CardContent>
         </Card>
+
+        <MarcarPagoDialog
+          open={!!pagoItem}
+          onOpenChange={(o) => !o && setPagoItem(null)}
+          lancamento={pagoItem}
+          onSaved={handlePagoRegistrado}
+        />
 
         <div className="flex justify-end">
           <Button

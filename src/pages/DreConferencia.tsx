@@ -120,7 +120,6 @@ const DreConferencia = () => {
                     </p>
                   </div>
                   <div className="rounded-lg border p-4">
-                    <p className="text-xs text-[#8a lançamento]"></p>
                     <p className="text-xs text-[#8a8a8a]">DAS pago no caixa</p>
                     <p className="mt-1 text-xl font-bold">{formatBRL(dasTotal)}</p>
                     <p className="text-xs text-[#8a8a8a]">

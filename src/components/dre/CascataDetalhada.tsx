@@ -112,6 +112,9 @@ function linhasDaCascata(c: CascataMes): LinhaDre[] {
   ]
 }
 
+/** Chaves de MARGEM: mostram só o % — sem valor em R$ (pedido do usuário). */
+const MARGENS_SOMENTE_PCT = new Set(['margem-bruta', 'margem-ebitda', 'margem-liq'])
+
 /** % da linha sobre a receita líquida (linhas de margem já são %). */
 function pctSobreReceitaLiquida(linha: LinhaDre, c: CascataMes): string {
   if (linha.estilo === 'info') return formatPct(linha.valor)
@@ -177,7 +180,7 @@ export function CascataDetalhada({ cascata }: { cascata: CascataMes }) {
                     linha.valor < 0 ? 'text-rose-600' : 'text-[#2a2a2a]'
                   }`}
                 >
-                  {formatBRL(linha.valor)}
+                  {MARGENS_SOMENTE_PCT.has(linha.key) ? '—' : formatBRL(linha.valor)}
                 </TableCell>
               </TableRow>
               {expandida &&
