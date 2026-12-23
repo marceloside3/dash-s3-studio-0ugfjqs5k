@@ -292,7 +292,9 @@ const DreCaixa = () => {
               </CardHeader>
               <CardContent>
                 <p className="text-2xl font-bold tracking-tight text-rose-600">
-                  − {formatBRL(resumo.saidasMes)}
+                  {/* saidasMes chega positivo; o "−" só entra quando há valor —
+                      evita "− -R$ 0,00" (sinal duplicado / -0). */}
+                  {resumo.saidasMes > 0 ? `− ${formatBRL(resumo.saidasMes)}` : formatBRL(0)}
                 </p>
                 <p className="text-xs text-[#8a8a8a]">Pagamentos realizados no mês</p>
               </CardContent>
