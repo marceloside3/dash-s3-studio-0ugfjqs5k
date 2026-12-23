@@ -5,7 +5,7 @@ import { ArrowLeft, Scale } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { MonthSelect } from '@/components/dre/MonthSelect'
+import MonthSelect from '@/components/dre/MonthSelect'
 import { MarcarPagoDialog } from '@/components/dre/MarcarPagoDialog'
 import {
   calcularCascata,

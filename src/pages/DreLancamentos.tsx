@@ -795,10 +795,9 @@ export default function DreLancamentos() {
         </Card>
 
         <MarcarPagoDialog
-          open={!!pagoItem}
+          item={pagoItem}
           onOpenChange={(o) => !o && setPagoItem(null)}
-          lancamento={pagoItem}
-          onSaved={handlePagoRegistrado}
+          onDone={handlePagoRegistrado}
         />
 
         <div className="flex justify-end">
