@@ -90,6 +90,9 @@ export default function DreLancamentos() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
 
+  // status tipado com o mesmo union de DreLancamentoInput — enviar "atrasado"
+  // cru no update é o que o serviço aceita (o hook/serviço resolve).
+  type StatusForm = NonNullable<DreLancamento['status']>
   const [form, setForm] = useState({
     tipo: 'saida' as TipoLancamento,
     categoria: 'custo-servicos' as CategoriaId,
@@ -99,7 +102,7 @@ export default function DreLancamentos() {
     data: '',
     data_vencimento: '',
     data_pagamento: '',
-    status: 'a_pagar' as string,
+    status: 'a_pagar' as StatusForm,
     conta: '',
     cliente_fornecedor: '',
     competencia: mesAtual(),
@@ -558,7 +561,10 @@ export default function DreLancamentos() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="status">Status</Label>
-                <Select value={form.status} onValueChange={(v) => setForm({ ...form, status: v })}>
+                <Select
+                  value={form.status}
+                  onValueChange={(v) => setForm({ ...form, status: v as StatusForm })}
+                >
                   <SelectTrigger id="status" className="bg-white">
                     <SelectValue />
                   </SelectTrigger>
