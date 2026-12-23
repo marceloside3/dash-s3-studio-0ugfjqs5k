@@ -92,6 +92,11 @@ export async function listContas(): Promise<DreConta[]> {
   return Array.isArray(res?.contas) ? res.contas : []
 }
 
+/** Exclui uma conta bancária (admin). */
+export async function excluirConta(id: string): Promise<void> {
+  await pb.send(`/backend/v1/dre/contas/${id}`, { method: 'DELETE' })
+}
+
 /** Cria/atualiza uma conta bancária (admin). */
 export async function salvarConta(input: {
   id?: string
@@ -597,13 +602,22 @@ export interface CascataMes {
   porCategoria: Map<CategoriaId, CategoriaAgregado>
 }
 
-/** Calcula a cascata completa do DRE para os lançamentos de um mês. */
-export function calcularCascata(mes: string, itens: DreLancamento[]): CascataMes {
+/** Calcula a cascata completa do DRE para os lançamentos de um mês.
+ *  `aliquotaSimples` (%): quando informada, soma receita bruta × alíquota às
+ *  deduções da receita (imposto Simples Nacional automático). */
+export function calcularCascata(
+  mes: string,
+  itens: DreLancamento[],
+  aliquotaSimples = 0,
+): CascataMes {
   const porCategoria = agregarPorCategoria(itens, categoriaIds())
   const get = (id: CategoriaId) => porCategoria.get(id)?.total ?? 0
 
   const receitaBruta = get('receita-bruta')
-  const deducoes = get('deducoes-receita')
+  // Imposto automático: alíquota × receita bruta, somado às deduções manuais.
+  const impostoSimples = aliquotaSimples > 0 ? (receitaBruta * aliquotaSimples) / 100 : 0
+  const deducoesManuais = get('deducoes-receita')
+  const deducoes = deducoesManuais + impostoSimples
   const receitaLiquida = receitaBruta - deducoes
 
   const custoServicos = get('custo-servicos')
