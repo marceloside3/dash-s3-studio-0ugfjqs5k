@@ -23,6 +23,18 @@ export interface DreLancamento {
   natureza?: 'recorrente' | 'variavel'
   criado_por?: string
   created: string
+  // ----- Fluxo de caixa (Parte 1: backend; telas na Parte 2) -----
+  /** Data de vencimento (YYYY-MM-DD) — base do Fluxo de Caixa. */
+  data_vencimento?: string
+  /** Data de pagamento/recebimento — vazia enquanto não liquidado. */
+  data_pagamento?: string
+  /** Status de liquidação; "atrasado" é derivado (venceu sem data_pagamento). */
+  status?: 'pago' | 'a_pagar' | 'a_receber' | 'recebido' | 'atrasado'
+  /** Conta bancária (id da coleção dre_contas) — referência editável. */
+  conta?: string
+  /** Nome da conta resolvido (expand de `conta`), quando presente. */
+  conta_nome?: string
+  cliente_fornecedor?: string
 }
 
 export interface DreLancamentoInput {
@@ -33,6 +45,103 @@ export interface DreLancamentoInput {
   valor: number
   data?: string
   mes: string
+  data_vencimento?: string
+  data_pagamento?: string
+  status?: DreLancamento['status']
+  conta?: string
+  cliente_fornecedor?: string
+}
+
+/** Status padrão de um lançamento novo, derivado do tipo + data de pagamento. */
+export function statusPadrao(
+  tipo: TipoLancamento,
+  dataPagamento?: string,
+): NonNullable<DreLancamento['status']> {
+  if (dataPagamento) return tipo === 'entrada' ? 'recebido' : 'pago'
+  return tipo === 'entrada' ? 'a_receber' : 'a_pagar'
+}
+
+/** Status efetivo: vencimento passou sem data de pagamento → atrasado. */
+export function statusEfetivo(
+  item: Pick<DreLancamento, 'status' | 'data_vencimento'>,
+  hoje = new Date(),
+): NonNullable<DreLancamento['status']> {
+  const base = item.status || 'a_pagar'
+  if (base === 'pago' || base === 'recebido') return base
+  if (item.data_vencimento) {
+    const [y, m, d] = item.data_vencimento.split('-').map(Number)
+    const venc = new Date(y, (m || 1) - 1, d || 1, 23, 59, 59)
+    if (venc < hoje) return 'atrasado'
+  }
+  return base
+}
+
+/* ----------------------------- Contas bancárias ---------------------------- */
+
+export interface DreConta {
+  id: string
+  nome: string
+  saldo_inicial: number
+  data_saldo_inicial?: string
+  ativa: boolean
+}
+
+/** Contas bancárias cadastradas (coleção dre_contas, via hook DRE). */
+export async function listContas(): Promise<DreConta[]> {
+  const res = await pb.send<{ contas: DreConta[] }>('/backend/v1/dre/contas', { method: 'GET' })
+  return Array.isArray(res?.contas) ? res.contas : []
+}
+
+/** Cria/atualiza uma conta bancária (admin). */
+export async function salvarConta(input: {
+  id?: string
+  nome: string
+  saldo_inicial?: number
+  data_saldo_inicial?: string
+  ativa?: boolean
+}): Promise<DreConta> {
+  const body: Record<string, unknown> = { ...input }
+  if (input.id) {
+    const res = await pb.send<{ id: string }>(`/backend/v1/dre/contas/${input.id}`, {
+      method: 'PATCH',
+      body,
+    })
+    return { ...(input as DreConta), id: res.id }
+  }
+  return pb.send<DreConta>('/backend/v1/dre/contas', { method: 'POST', body })
+}
+
+/* ------------------------- Configurações (alíquota) ------------------------ */
+
+export interface DreConfiguracao {
+  id: string
+  mes: string // "YYYY-MM"
+  aliquota_simples: number // % — padrão 16,33
+}
+
+export const ALIQUOTA_SIMPLES_PADRAO = 16.33
+
+/** Alíquota do Simples da competência (padrão 16,33% quando não cadastrada). */
+export async function getAliquota(mes: string): Promise<DreConfiguracao> {
+  const res = await pb.send<{ configuracoes: DreConfiguracao[]; padrao: number }>(
+    '/backend/v1/dre/configuracoes?mes=' + encodeURIComponent(mes),
+    { method: 'GET' },
+  )
+  const found = res?.configuracoes?.[0]
+  if (found) return found
+  return { id: '', mes, aliquota_simples: res?.padrao ?? ALIQUOTA_SIMPLES_PADRAO }
+}
+
+/** Salva a alíquota do Simples de uma competência (admin). */
+export async function salvarAliquota(
+  mes: string,
+  aliquota_simples: number,
+  atualizado_por?: string,
+): Promise<DreConfiguracao> {
+  return pb.send<DreConfiguracao>('/backend/v1/dre/configuracoes', {
+    method: 'POST',
+    body: { mes, aliquota_simples, atualizado_por },
+  })
 }
 
 /* ---------------- Categorias legadas → novas (referência do backfill) ----------------
@@ -231,6 +340,11 @@ export async function duplicarProximoMes(item: DreLancamento): Promise<DreLancam
     descricao: item.descricao,
     valor: item.valor,
     mes: nextMes,
+    data_vencimento: item.data_vencimento,
+    data_pagamento: '', // mês futuro: nasce a pagar/a receber
+    status: statusPadrao(item.tipo),
+    conta: item.conta,
+    cliente_fornecedor: item.cliente_fornecedor,
   })
 }
 
@@ -248,6 +362,22 @@ function normalizarLancamento(raw: unknown): DreLancamento | null {
   else return null
   const categoria = resolverCategoria(r.categoria, tipo)
   const valorNum = Number(r.valor)
+  const STATUS_VALIDOS = ['pago', 'a_pagar', 'a_receber', 'recebido', 'atrasado'] as const
+  const statusCru = r.status
+  const status =
+    typeof statusCru === 'string' && (STATUS_VALIDOS as readonly string[]).includes(statusCru)
+      ? (statusCru as DreLancamento['status'])
+      : undefined
+  // relation `conta` pode vir como id (string) ou registro expandido
+  let conta: string | undefined
+  let contaNome: string | undefined
+  const contaCrua = r.conta
+  if (typeof contaCrua === 'string') conta = contaCrua || undefined
+  else if (typeof contaCrua === 'object' && contaCrua !== null) {
+    const c = contaCrua as Record<string, unknown>
+    conta = typeof c.id === 'string' ? c.id : undefined
+    contaNome = typeof c.nome === 'string' ? c.nome : undefined
+  }
   return {
     id,
     tipo,
@@ -260,6 +390,12 @@ function normalizarLancamento(raw: unknown): DreLancamento | null {
     natureza: r.natureza === 'recorrente' || r.natureza === 'variavel' ? r.natureza : undefined,
     criado_por: typeof r.criado_por === 'string' ? r.criado_por : '',
     created: typeof r.created === 'string' ? r.created : '',
+    data_vencimento: typeof r.data_vencimento === 'string' ? r.data_vencimento : '',
+    data_pagamento: typeof r.data_pagamento === 'string' ? r.data_pagamento : '',
+    status,
+    conta,
+    conta_nome: contaNome,
+    cliente_fornecedor: typeof r.cliente_fornecedor === 'string' ? r.cliente_fornecedor : '',
   }
 }
 
@@ -287,6 +423,12 @@ export async function createLancamento(input: DreLancamentoInput): Promise<DreLa
   }
   if (input.subcategoria) body.subcategoria = input.subcategoria
   if (input.data) body.data = input.data
+  // ----- Fluxo de caixa -----
+  body.status = input.status ?? statusPadrao(input.tipo, input.data_pagamento)
+  if (input.data_vencimento) body.data_vencimento = input.data_vencimento
+  if (input.data_pagamento) body.data_pagamento = input.data_pagamento
+  if (input.conta) body.conta = input.conta
+  if (input.cliente_fornecedor) body.cliente_fornecedor = input.cliente_fornecedor
   const rec = await pb.collection('dre_lancamentos').create(body)
   return normalizarLancamento(rec) as DreLancamento
 }
@@ -310,6 +452,12 @@ export async function updateLancamento(
   else body.subcategoria = ''
   if (input.data) body.data = input.data
   else body.data = ''
+  // ----- Fluxo de caixa -----
+  body.status = input.status ?? statusPadrao(input.tipo, input.data_pagamento)
+  body.data_vencimento = input.data_vencimento ?? ''
+  body.data_pagamento = input.data_pagamento ?? ''
+  body.conta = input.conta ?? ''
+  body.cliente_fornecedor = input.cliente_fornecedor ?? ''
   const rec = await pb.collection('dre_lancamentos').update(id, body)
   return normalizarLancamento(rec) as DreLancamento
 }

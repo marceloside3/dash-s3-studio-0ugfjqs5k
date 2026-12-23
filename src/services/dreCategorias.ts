@@ -10,6 +10,12 @@ export type CategoriaId =
   | 'depreciacao'
   | 'resultado-financeiro'
   | 'distribuicao-lucros'
+  // SÓ caixa (nunca entram no cálculo do DRE):
+  | 'pagamento-impostos-das'
+  | 'investimento-equipamentos'
+  | 'emprestimos-recebidos'
+  | 'pagamento-parcelas-emprestimos'
+  | 'aporte-socios'
 
 export interface CategoriaDef {
   id: CategoriaId
@@ -19,6 +25,16 @@ export interface CategoriaDef {
   subcategorias: string[]
   /** Texto de apoio no formulário. */
   dica?: string
+  /**
+   * false = categoria SÓ de caixa: nunca entra no cálculo do DRE
+   * (DAS, investimento, empréstimos, aporte). Padrão: true.
+   */
+  afetaDre?: boolean
+  /**
+   * false = não-caixa: entra no DRE mas nunca no fluxo de caixa
+   * (depreciação é o único caso). Padrão: true.
+   */
+  eCaixa?: boolean
 }
 
 export const CATEGORIAS: CategoriaDef[] = [
@@ -86,6 +102,50 @@ export const CATEGORIAS: CategoriaDef[] = [
     naturezaFluxo: 'saida',
     subcategorias: ['Distribuição de lucros', 'Retiradas dos sócios'],
     dica: 'Não é despesa — não entra no cálculo do lucro. Exibida abaixo do lucro líquido.',
+    // Entra no caixa (pagamento aos sócios), mas fica ABAIXO do lucro líquido
+    // — nunca deduz o resultado.
+    afetaDre: false,
+  },
+  // ---------- Categorias SÓ de caixa (nunca entram no DRE) ----------
+  {
+    id: 'pagamento-impostos-das',
+    nome: 'Pagamento de impostos (DAS)',
+    naturezaFluxo: 'saida',
+    subcategorias: ['DAS', 'Impostos retidos'],
+    dica: 'No DRE o imposto é automático (alíquota × receita bruta) — o DAS pago entra só no caixa.',
+    afetaDre: false,
+  },
+  {
+    id: 'investimento-equipamentos',
+    nome: 'Investimentos/compra de equipamentos',
+    naturezaFluxo: 'saida',
+    subcategorias: ['Equipamentos', 'Notebooks', 'Mobiliário'],
+    dica: 'Sai do caixa; no DRE vira depreciação (que é DRE-only, não-caixa).',
+    afetaDre: false,
+  },
+  {
+    id: 'emprestimos-recebidos',
+    nome: 'Empréstimos recebidos',
+    naturezaFluxo: 'entrada',
+    subcategorias: ['Empréstimo bancário', 'Empréstimo de sócio'],
+    dica: 'Entra no caixa; não é receita — não afeta o DRE.',
+    afetaDre: false,
+  },
+  {
+    id: 'pagamento-parcelas-emprestimos',
+    nome: 'Pagamento de parcelas de empréstimos',
+    naturezaFluxo: 'saida',
+    subcategorias: ['Principal', 'Juros do empréstimo'],
+    dica: 'Saída de caixa; não é despesa do DRE.',
+    afetaDre: false,
+  },
+  {
+    id: 'aporte-socios',
+    nome: 'Aporte dos sócios',
+    naturezaFluxo: 'entrada',
+    subcategorias: ['Aporte em dinheiro', 'Aporte em equipamento'],
+    dica: 'Entrada de caixa dos sócios; não é receita — não afeta o DRE.',
+    afetaDre: false,
   },
 ]
 
